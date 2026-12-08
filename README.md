@@ -1,5 +1,31 @@
-# CNCB_beta
+# CNCB Einkaufslisten-Integration für Home Assistant
 
 H-designed!aiCoded
 
-Home Assistant integration for shared LIVE working shopping lists and a product catalog. Beta development.
+Eine lokale Einkaufsliste mit Artikelkatalog, Ladenfiltern und geräteübergreifender Aktualisierung. Dies ist eine Vorabversion. Die Lagerverwaltung ist noch nicht enthalten.
+
+## Installation über Home Assistant Marketplace
+
+Voraussetzung: Home Assistant ab 2026.11 und Administratorzugriff.
+
+1. [CNCB Beta im Marketplace öffnen](https://my.home-assistant.io/redirect/marketplace_repository/?owner=xC1x&repository=CNCB_beta&category=integration). Beim ersten Mal das benutzerdefinierte Repository hinzufügen und für den Test gegebenenfalls **Vorabversionen** einschalten.
+2. **Installieren**. Danach unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** „Einkaufsliste Alpha“ auswählen oder [Einrichtung öffnen](https://my.home-assistant.io/redirect/config_flow_start/?domain=einkauf_alpha).
+3. **Bestätigen**. Anschließend links **Einkaufsliste Alpha** öffnen. Unter **Katalog bearbeiten** zuerst eine Gruppe und dann einen Artikel anlegen, oder direkt **+ Freitext** verwenden.
+
+Kein Kopieren von Dateien, kein YAML-Eintrag und keine zusätzlichen Zugangsdaten für die lokale Liste. Dieser Weg ist für eine **frische Instanz ohne vorhandene Alpha** gedacht. Home Assistant kann bei Updates oder einer bisherigen Installation einen Neustart verlangen. Der Installationslink funktioniert, sobald im Zielrepo eine Version herunterladbar ist. In der Marketplace-Suche erscheint das Projekt erst nach Aufnahme in den Katalog.
+
+## Erstnutzer-Test
+
+Auf einer frischen Testinstanz ohne persönliche Einkaufsdaten anfangen. Nur den Link und diese Anleitung verwenden. Drei Dinge beobachten: Wo ist der erste unklare Schritt? Wie viele Klicks bis zur sichtbaren Liste? Lässt sich anschließend ein erster Artikel hinzufügen und auf einem zweiten geöffneten Bildschirm sehen? Rückmeldung: Stelle, erwartetes Verhalten, tatsächliches Verhalten.
+
+## Daten und Updates
+
+Die Datenbank liegt lokal in `.storage/einkauf_alpha.sqlite`, außerhalb des von Marketplace ersetzten Komponentenordners. Das Entfernen der Integration entfernt die Sidebar; die Datenbank bleibt bestehen. Kein Upload deiner Listen oder Kataloge. Das Panel ist derzeit auf Administratoren beschränkt. Vor Updates mit bestehender Liste empfiehlt sich ein Home-Assistant-Backup.
+
+Eine bereits manuell per YAML eingerichtete Alpha nicht zusätzlich per UI anlegen. Beim gezielten Umstieg nach einem Backup nur den alten **Alpha**-YAML-Eintrag und die alte Alpha-Panel-Registrierung entfernen; die SQLite-Datei nicht ersetzen. Eine eigene Katalogvorlage bei Bedarf aus dem alten Komponentenordner nach `.storage/einkauf_alpha_reference.json` übernehmen. Keine bestehenden Einrichtungen ungefragt migrieren.
+
+## Entwicklung und Veröffentlichung
+
+Entwicklung und Verlauf liegen im separaten Gitea-Projekt. Änderungen werden in kleinen nachvollziehbaren Commits einschließlich technischer Dokumentation festgehalten. Für eine Veröffentlichung nur geprüfte Commits bzw. einen geprüften Release-Branch in dieses GitHub-Repo übernehmen. Private Instanzkonfiguration, Kataloge, Datenbanken, Sicherungen und Zugangsdaten gehören nicht ins Release. Der öffentliche Code steht unter der MIT-Lizenz.
+
+Vor einem Release: Python- und Frontendtests, Hassfest, Marketplace-Validierung sowie ein Test auf einer separaten Home-Assistant-Instanz; Manifestversion und Release-Tag abgleichen.

@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up Shopping List Alpha",
+        "description": "Your list stays on this Home Assistant instance. When setup is done, open “Einkaufsliste Alpha” in the sidebar."
+      }
+    },
+    "abort": {
+      "already_configured": "Shopping List Alpha is already configured on this instance."
+    }
+  }
+}

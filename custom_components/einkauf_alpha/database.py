@@ -1,0 +1,374 @@
+from pathlib import Path
+from contextlib import contextmanager
+import datetime, json, re, sqlite3, unicodedata, uuid
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+class ValidationError(ValueError):
+ """Only fixed application validation messages are safe for browser display."""
+
+SETTINGS_SCHEMA = "create table if not exists alpha_settings (id integer primary key check(id=1), undo_delay integer not null check(undo_delay between 0 and 300))"
+CLEAR_SCHEMA = "create table if not exists alpha_clear_batches (batch_id text primary key, scope text not null, expires_at text not null)"
+
+GROUP_SCHEMA = "create table if not exists catalog_group_meta (path text primary key, name text not null, icon text)"
+ORDER_SCHEMA = "create table if not exists catalog_display_order (path text primary key, items text not null)"
+
+SCHEMA="""
+pragma foreign_keys=on;
+create table if not exists catalog (
+ id text primary key, name text not null, name_key text not null unique,
+ category text not null, subgroup text, position integer not null,
+ icon text, unit text not null default 'Stück', home_location text, default_store text check(default_store in ('aldi','lidl','bauer','dm')),
+ catalog_edited integer not null default 0 check(catalog_edited in (0,1))
+);
+create table if not exists layout (position integer primary key, parent text not null, subgroup text, kind text not null);
+create table if not exists aliases (name_key text primary key, article_id text not null references catalog(id));
+create table if not exists stores (id integer primary key, name text not null unique);
+create table if not exists article_store (article_id text references catalog(id), store_id integer references stores(id), rule text not null, primary key(article_id,store_id));
+create table if not exists barcode (code text primary key, article_id text not null references catalog(id), pack_qty real not null check(pack_qty>0));
+create table if not exists shopping (
+ id text primary key, position integer not null, article_id text references catalog(id),
+ name text not null, qty integer not null check(qty between 1 and 999),
+ complete integer not null default 0 check(complete in (0,1)), bought_at text,
+ needed_on text, buy_from text, note text, source text not null, store text check(store in ('aldi','lidl','bauer','dm')), clear_batch text, qty_removed_at text, trip_current integer not null default 0 check(trip_current in (0,1))
+);
+""" + SETTINGS_SCHEMA + ';' + CLEAR_SCHEMA + ';' + GROUP_SCHEMA + ';' + ORDER_SCHEMA + ';'
+def key(x): return unicodedata.normalize("NFC",x).strip().casefold()
+def aid(x): return uuid.uuid5(uuid.NAMESPACE_URL,'einkaufsliste-alpha:'+key(x)).hex
+@contextmanager
+def connect(p):
+ d=sqlite3.connect(p,timeout=10)
+ d.row_factory=sqlite3.Row
+ d.execute("pragma foreign_keys=on")
+ try:
+  with d:
+   yield d
+ finally:
+  d.close()
+STORES = ("aldi", "lidl", "bauer", "dm")
+def migrate(p):
+ """Add only Alpha fields, preserving existing IDs, marks and history."""
+ with connect(p) as d:
+  d.execute("begin immediate")
+  d.execute(SETTINGS_SCHEMA)
+  d.execute(CLEAR_SCHEMA)
+  d.execute(GROUP_SCHEMA)
+  d.execute(ORDER_SCHEMA)
+  for table,column,definition in (
+   ("catalog","default_store","text check(default_store in ('aldi','lidl','bauer','dm'))"),
+   ("catalog","catalog_edited","integer not null default 0 check(catalog_edited in (0,1))"),
+   ("shopping","store","text check(store in ('aldi','lidl','bauer','dm'))"),
+   ("shopping","clear_batch","text"),
+   ("shopping","qty_removed_at","text"),
+   ("shopping","trip_current","integer not null default 0 check(trip_current in (0,1))"),
+  ):
+   if column not in {r[1] for r in d.execute(f"pragma table_info({table})")}:
+    d.execute(f"alter table {table} add column {column} {definition}")
+  d.execute("create index if not exists alpha_clear_lookup on shopping(clear_batch) where clear_batch is not null")
+
+def checked_store(value):
+ if value is not None and (not isinstance(value,str) or value not in STORES):
+  raise ValidationError("Unbekannter Laden.")
+ return value
+
+def clean_str(value, limit, field):
+ if not isinstance(value,str) or not 1<=len(value.strip())<=limit or any(ord(c)<32 or ord(c)==127 for c in value):
+  raise ValidationError(field+" fehlt oder ist ungültig.")
+ return unicodedata.normalize("NFC",value.strip())
+
+def valid_path(value):
+ if value is None or value=="": return None
+ value=clean_str(value,240,"Untergruppe")
+ parts=[clean_str(part,60,"Untergruppe") for part in value.split(" / ")]
+ if len(parts)>6 or any("/" in part for part in parts):
+  raise ValidationError("Untergruppe ungültig.")
+ return " / ".join(parts)
+
+def valid_icon(value):
+ if value is None or value=="": return None
+ if not isinstance(value,str) or not re.fullmatch(r"[a-z][a-z0-9_-]*:[a-z0-9][a-z0-9_-]{0,80}",value):
+  raise ValidationError("Icon ungültig.")
+ return value
+
+def group_path(value, *, root=False):
+ if value == "" and root: return ""
+ value=clean_str(value,560,"Gruppenpfad")
+ parts=value.split(" / ")
+ if len(parts)>7 or any("/" in s for s in parts): raise ValidationError("Ungültiger Gruppenpfad.")
+ return " / ".join(clean_str(s,80 if i==0 else 60,"Gruppenname") for i,s in enumerate(parts))
+
+def catalog_group_save(d,q):
+ path=group_path(q.get("path"))
+ name=clean_str(q.get("name"),80 if " / " not in path else 60,"Gruppenname")
+ if "/" in name: raise ValidationError("Im Gruppennamen ist kein Schrägstrich erlaubt.")
+ icon=valid_icon(q.get("icon"))
+ d.execute("begin immediate")
+ parent=path.rpartition(" / ")[0]
+ for other,label in d.execute("select path,name from catalog_group_meta where path<>?",(path,)):
+  p,_,leaf=other.rpartition(" / ")
+  if p==parent and key(name) in (key(label),key(leaf)):
+   raise ValidationError("Der Gruppenname ist hier bereits vergeben.")
+ d.execute("insert into catalog_group_meta values(?,?,?) on conflict(path) do update set name=excluded.name, icon=excluded.icon",(path,name,icon))
+
+def catalog_order_save(d,q):
+ path=group_path(q.get("path"),root=True)
+ items=q.get("items")
+ if not isinstance(items,list) or len(items)>1024:
+  raise ValidationError("Reihenfolge ungültig.")
+ items=[clean_str(item,100,"Reihenfolge") for item in items]
+ if len(items)!=len(set(items)): raise ValidationError("Reihenfolge enthält doppelte Einträge.")
+ d.execute("insert into catalog_display_order values(?,?) on conflict(path) do update set items=excluded.items",(path,json.dumps(items,ensure_ascii=False)))
+
+def catalog_save(d,q):
+ item=q.get("article_id")
+ name=clean_str(q.get("name"),120,"Artikelname")
+ category=clean_str(q.get("category"),240,"Artikelgruppe")
+ explicit_sub=q.get("subgroup")
+ category_parts=category.split("/")
+ if len(category_parts)>1:
+  combined_path=valid_path(" / ".join(part.strip() for part in category_parts[1:]))
+  if explicit_sub and key(valid_path(explicit_sub))!=key(combined_path):
+   raise ValidationError("Untergruppe widerspricht dem Pfad in der Artikelgruppe.")
+  category=clean_str(category_parts[0],80,"Artikelgruppe")
+  q={**q,"subgroup":combined_path}
+ else:
+  category=clean_str(category,80,"Artikelgruppe")
+ d.execute("begin immediate")
+ prior=None if item is None else d.execute("select * from catalog where id=?",(item,)).fetchone()
+ if item is not None and prior is None: raise ValidationError("Artikel unbekannt.")
+ category=next((x[0] for x in d.execute("select category from catalog union select path from catalog_group_meta where instr(path,' / ')=0 order by category") if key(x[0])==key(category)),None)
+ if category is None: raise ValidationError("Artikelgruppe unbekannt. Bitte eine vorhandene Gruppe auswählen.")
+ sub=valid_path(q["subgroup"]) if "subgroup" in q else prior["subgroup"] if prior and prior["category"]==category else None
+ icon=valid_icon(q["icon"]) if "icon" in q else prior["icon"] if prior else None
+ store=checked_store(q["default_store"]) if "default_store" in q else prior["default_store"] if prior else None
+ name_key=key(name)
+ collision=d.execute("select id from catalog where name_key=? union all select article_id from aliases where name_key=?",(name_key,name_key)).fetchall()
+ if any(r[0]!=item for r in collision): raise ValidationError("Artikelname bereits vorhanden.")
+ if prior:
+  edited=int(bool(prior["catalog_edited"] or "subgroup" in q or category!=prior["category"]))
+  d.execute("update catalog set name=?,name_key=?,category=?,subgroup=?,icon=?,default_store=?,catalog_edited=? where id=?",
+   (name,name_key,category,sub,icon,store,edited,item))
+ else:
+  d.execute("""insert into catalog(id,name,name_key,category,subgroup,position,icon,default_store,catalog_edited)
+    values(?,?,?,?,?,(select coalesce(max(position),0)+1 from catalog),?,?,1)""",
+   (uuid.uuid4().hex,name,name_key,category,sub,icon,store))
+
+def catalog_rows(path):
+ cat=sub=None
+ seen=set(); cats=set(); groups=set()
+ for n,line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(),1):
+  if not line.strip() or line.lstrip().startswith("#") or line.strip()=="kategorien:": continue
+  m=re.fullmatch(r"  - name: (.+)",line)
+  if m:
+   cat=m[1];sub=None;groups=set()
+   if key(cat) in cats: raise ValueError(f"Doppelte Kategorie: Zeile {n}")
+   cats.add(key(cat)); continue
+  if line in ('    artikel:', '        artikel:') and cat: continue
+  m=re.fullmatch(r"      - popup: (.+)",line)
+  if cat and m:
+   sub=m[1]
+   if key(sub) in groups: raise ValueError(f"Doppelte Unterkategorie: Zeile {n}")
+   groups.add(key(sub));continue
+  m=re.fullmatch(r"( {6}| {10})- (.+)",line)
+  if not cat or not m: raise ValueError(f"Unbekannte Katalogstruktur in Zeile {n}")
+  indent,name=m.groups()
+  if len(indent)==6: sub=None
+  elif sub is None: raise ValueError(f"Fehlende Unterkategorie in Zeile {n}")
+  if name in ('neue_zeile: true','trennlinie: true'):
+   yield ('layout',n,cat,sub,name.split(':')[0]);continue
+  if name.startswith('"'):
+   name=json.loads(name)
+  elif name.startswith("'") and name.endswith("'"):
+   name=name[1:-1].replace("''","'")
+  elif ': ' in name or name.startswith(('[','{','&','*','!','|','>')):
+   raise ValueError(f"Nicht unterstützter Artikelwert in Zeile {n}")
+  k=key(name)
+  if not k or k in seen: raise ValueError(f"Leerer oder doppelter Artikel in Zeile {n}")
+  seen.add(k);yield ('article',n,cat,sub,name)
+def import_snapshot(p, catalog, aliases, shopping):
+ rows=list(catalog_rows(catalog)); lookup={}
+ data=json.loads(shopping.read_text(encoding='utf-8-sig'))
+ aliases=json.loads(aliases.read_text(encoding='utf-8-sig'))
+ if not rows or not isinstance(data,list) or not isinstance(aliases,dict): raise ValueError('Ungültiger Import')
+ if p.exists(): raise ValueError("Import nur in eine neue Alpha-Datenbank")
+ try:
+  with connect(p) as d:
+   d.executescript(SCHEMA)
+   for kind,n,cat,sub,name in rows:
+    if kind=='layout':
+     d.execute('insert into layout values(?,?,?,?)',(n,cat,sub,name));continue
+    i=aid(name);lookup[key(name)]=i
+    d.execute('insert into catalog(id,name,name_key,category,subgroup,position) values(?,?,?,?,?,?)',(i,name,key(name),cat,sub,n))
+   for name,old in aliases.items():
+    i=lookup.get(key(name))
+    if i and key(old) not in lookup:
+     lookup[key(old)]=i
+     d.execute('insert into aliases values(?,?)',(key(old),i))
+   for n,r in enumerate(data):
+    name=r['name']; complete=r['complete']; ident=r['id']
+    if not isinstance(name,str) or not name.strip() or type(complete) is not bool or not isinstance(ident,str) or not ident:
+     raise ValueError(f'Ungültiger Einkaufseintrag {n+1}')
+    m=re.fullmatch(r'(.+?)\s*×\s*([1-9][0-9]{0,2})',name)
+    base,qty=(m[1],int(m[2])) if m else (name,1)
+    d.execute('insert into shopping(id,position,article_id,name,qty,complete,source) values(?,?,?,?,?,?,?)',
+     (ident,n,lookup.get(key(base)),name,qty,complete,'import'))
+   integrity=d.execute('pragma integrity_check').fetchone()[0]
+   assert integrity=='ok'
+   got=d.execute('select id,name,complete from shopping order by position').fetchall()
+   assert [(x['id'],x['name'],bool(x['complete'])) for x in got]==[(x['id'],x['name'],x['complete']) for x in data]
+   print(json.dumps({'products':sum(x[0]=='article' for x in rows),'categories':len({x[2] for x in rows}),
+      'shopping':len(data),'completed':sum(x['complete'] for x in data),'integrity':integrity}))
+ except Exception:
+  p.unlink(missing_ok=True)
+  raise
+def get_rows(d,table):
+ if table not in ("catalog","shopping","layout"): raise ValueError("Invalid state table")
+ filters=[col+" is null" for col in ("clear_batch","qty_removed_at") if table=="shopping" and col in {r[1] for r in d.execute("pragma table_info(shopping)")}]
+ suffix=(" where "+" and ".join(filters)) if filters else ""
+ return [dict(r) for r in d.execute('select * from '+table+suffix+' order by position')]
+
+def utcnow():
+ return datetime.datetime.now(datetime.timezone.utc)
+
+def get_state(d):
+ row=d.execute("select undo_delay from alpha_settings where id=1").fetchone()
+ recent=d.execute("""select b.batch_id,b.scope,b.expires_at,count(s.id) as count
+  from alpha_clear_batches b join shopping s on s.clear_batch=b.batch_id and s.complete=0
+  where b.expires_at>? group by b.batch_id order by b.expires_at desc,b.batch_id desc limit 1""",(utcnow().isoformat(),)).fetchone()
+ return {**{k:get_rows(d,k) for k in ("catalog","shopping","layout")},
+   "group_meta": {r["path"]:{"name":r["name"],"icon":r["icon"]} for r in d.execute("select * from catalog_group_meta")},
+   "display_order": {r["path"]:json.loads(r["items"]) for r in d.execute("select * from catalog_display_order")},
+   "settings":{"undo_delay":row[0] if row else 60},"recent_clear":dict(recent) if recent else None}
+
+def local_today():
+ try:
+  return datetime.datetime.now(ZoneInfo("Europe/Berlin")).date().isoformat()
+ except ZoneInfoNotFoundError:
+  return datetime.datetime.now().astimezone().date().isoformat()
+
+def adjust_qty(d,q,today):
+ reset=q.get("action")=="reset_qty"
+ delta=0 if reset else q.get("qty_delta")
+ if not reset and (type(delta) is not int or delta not in (-1,1)):
+  raise ValidationError("Menge kann hier nur um eins geändert werden.")
+ item=q.get("article_id")
+ if not isinstance(item,str) or not item:
+  raise ValidationError("Bitte einen Artikel auswählen.")
+ d.execute("begin immediate")
+ article=d.execute("select name,default_store from catalog where id=?",(item,)).fetchone()
+ if article is None: raise ValidationError("Artikel unbekannt.")
+ store=checked_store(q["store_override"]) if "store_override" in q else article["default_store"]
+ ready="""article_id=? and store is ? and complete=0 and clear_batch is null
+  and qty_removed_at is null and (buy_from is null or buy_from='' or buy_from<=?)"""
+ params=(item,store,today or local_today())
+ is_plain="(coalesce(note,'')='' and coalesce(needed_on,'')='' and coalesce(buy_from,'')='')"
+ if reset:
+  candidates=d.execute("select id,qty from shopping where "+ready+" order by "+
+   is_plain+" desc,position desc,id desc",params).fetchall()
+  changed=bool(candidates and (len(candidates)>1 or candidates[0]["qty"]!=1))
+  if changed:
+   d.execute("update shopping set qty=1 where id=?",(candidates[0]["id"],))
+   d.executemany("update shopping set qty_removed_at=? where id=?",
+    [(utcnow().isoformat(),r["id"]) for r in candidates[1:]])
+ elif delta==1:
+  row=d.execute("select id,qty from shopping where "+ready+" and "+is_plain+
+   " and qty<999 order by position desc,id desc limit 1",params).fetchone()
+  if row:
+   d.execute("update shopping set qty=qty+1 where id=?",(row["id"],))
+  else:
+   d.execute("""insert into shopping(id,position,article_id,name,qty,source,store)
+    values(?,(select coalesce(max(position),0)+1 from shopping),?,?,1,'alpha',?)""",
+    (uuid.uuid4().hex,item,article["name"],store))
+  changed=True
+ else:
+  row=d.execute("select id,qty from shopping where "+ready+" order by "+
+   is_plain+" desc,position desc,id desc limit 1",params).fetchone()
+  if row and row["qty"]==1:
+   d.execute("update shopping set qty_removed_at=? where id=?",(utcnow().isoformat(),row["id"]))
+  elif row:
+   d.execute("update shopping set qty=qty-1 where id=?",(row["id"],))
+  changed=row is not None
+ count=d.execute("select coalesce(sum(qty),0) from shopping where "+ready,params).fetchone()[0]
+ return {"ok":True,"count":count,"changed":changed}
+
+def change(d, q, *, today=None):
+ route=q.get("action")
+ if route in ("adjust_qty","reset_qty"):
+  return adjust_qty(d,q,today)
+ elif route=="catalog_group_save":
+  catalog_group_save(d,q)
+  return {"ok":True}
+ elif route=="catalog_order_save":
+  catalog_order_save(d,q)
+  return {"ok":True}
+ elif route=="settings_save":
+  n=q.get("undo_delay")
+  if type(n) is not int or not 0<=n<=300:
+   raise ValidationError("Verzögerung muss eine ganze Zahl zwischen 0 und 300 Sekunden sein.")
+  d.execute("insert into alpha_settings(id,undo_delay) values(1,?) on conflict(id) do update set undo_delay=excluded.undo_delay",(n,))
+  return {"ok":True,"settings":{"undo_delay":n}}
+ elif route=="clear_open":
+  scope=q.get("scope")
+  if scope not in ("all","egal",*STORES): raise ValidationError("Bitte einen gültigen Listenfilter auswählen.")
+  batch=uuid.uuid4().hex
+  cond, args = ("",()) if scope=="all" else (" and store is null",()) if scope=="egal" else (" and store=?",(scope,))
+  count=d.execute("""update shopping set clear_batch=? where clear_batch is null and qty_removed_at is null and complete=0
+   and (buy_from is null or buy_from='' or buy_from<=?)"""+cond,(batch,today or local_today(),*args)).rowcount
+  if not count: return {"ok":True,"count":0,"batch_id":None,"expires_at":None}
+  expires=(utcnow()+datetime.timedelta(minutes=10)).isoformat()
+  d.execute("insert into alpha_clear_batches(batch_id,scope,expires_at) values(?,?,?)",(batch,scope,expires))
+  return {"ok":True,"count":count,"batch_id":batch,"expires_at":expires}
+ elif route=="clear_done":
+  scope=q.get("scope")
+  if scope not in ("all","egal",*STORES): raise ValidationError("Ungültiger Listenfilter.")
+  cond,args=("",()) if scope=="all" else (" and store is null",()) if scope=="egal" else (" and (store=? or store is null)",(scope,))
+  count=d.execute("update shopping set trip_current=0 where trip_current=1 and complete=1 and clear_batch is null and qty_removed_at is null"+cond,args).rowcount
+  return {"ok":True,"count":count}
+ elif route=="undo_clear":
+  i=q.get("batch_id")
+  if not isinstance(i,str) or not re.fullmatch(r"[a-f0-9]{32}",i):
+   raise ValidationError("Diese Löschaktion ist nicht verfügbar.")
+  count=d.execute("""update shopping set clear_batch=null where clear_batch=? and complete=0
+   and exists (select 1 from alpha_clear_batches where batch_id=? and expires_at>?)""",
+   (i,i,utcnow().isoformat())).rowcount
+  if not count: raise ValidationError("Diese Löschaktion ist nicht mehr verfügbar.")
+  return {"ok":True,"count":count}
+ elif route=="catalog_save":
+  catalog_save(d,q)
+ elif route=="catalog_set_store":
+  if "default_store" not in q: raise ValidationError("Standardladen fehlt.")
+  store=checked_store(q["default_store"])
+  n=d.execute("update catalog set default_store=? where id=?",(store,q.get("article_id"))).rowcount
+  if not n: raise ValidationError("Artikel unbekannt.")
+ elif route=="add":
+  item=q.get("article_id"); name=q.get("name")
+  d.execute("begin immediate")
+  default_store=None
+  if item is not None:
+   a=d.execute("select name,default_store from catalog where id=?",(item,)).fetchone()
+   if not a: raise ValidationError("Artikel unbekannt.")
+   name=a["name"]
+   default_store=a["default_store"]
+  if not isinstance(name,str) or not 1<=len(name.strip())<=120 or any(ord(c)<32 for c in name):
+   raise ValidationError("Name fehlt oder ist ungültig.")
+  name=name.strip()
+  qty=q.get("qty",1)
+  if type(qty) is not int or not 1<=qty<=999: raise ValidationError("Ungültige Menge.")
+  for field in ("needed_on","buy_from"):
+   if q.get(field):
+    try:
+     if datetime.date.fromisoformat(q[field]).isoformat()!=q[field]: raise ValueError
+    except (ValueError,TypeError):
+     raise ValidationError("Bitte ein gültiges Datum eingeben.") from None
+  note=q.get("note")
+  if note is not None and (not isinstance(note,str) or len(note)>400): raise ValidationError("Kommentar ungültig.")
+  store=checked_store(q["store_override"]) if "store_override" in q else default_store
+  d.execute("""insert into shopping(id,position,article_id,name,qty,needed_on,buy_from,note,source,store)
+    values(?,(select coalesce(max(position),0)+1 from shopping),?,?,?,?,?,?,'alpha',?)""",
+    (uuid.uuid4().hex,item,name,qty,q.get("needed_on"),q.get("buy_from"),note,store))
+ elif route in ("complete","undo"):
+  now=datetime.datetime.now(datetime.timezone.utc).isoformat()
+  n=d.execute("update shopping set complete=?, bought_at=?, trip_current=? where id=? and clear_batch is null and qty_removed_at is null",
+   (int(route=="complete"),now if route=="complete" else None,int(route=="complete"),q.get("id"))).rowcount
+  if not n: raise ValidationError("Eintrag nicht mehr verfügbar.")
+ else: raise ValidationError("Aktion unbekannt.")
+ return {"ok":True}
