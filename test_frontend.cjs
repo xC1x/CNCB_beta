@@ -216,9 +216,12 @@ test('Neue Gruppe fragt einmal nach dem Symbol und speichert Artikel und Symbol 
  await f.onsubmit({preventDefault(){}});
  assert.equal(p.logs.length,0);assert.equal(d.open,true);
  const box=list(f).find(x=>x.tag==='section'&&!x.hidden);assert.ok(box);
- const pick=button(box,'Bierflasche');assert.ok(pick,JSON.stringify(list(box).filter(x=>x.tag==='button').map(x=>[x.textContent,x.attrs['aria-label']])));pick.onclick();
+ const choices=list(box).filter(x=>x.tag==='ha-icon');
+ assert.ok(choices.length); assert.ok(choices.every(x=>x.attrs.icon.startsWith('mdi:')));
+ const pick=list(box).find(x=>x.tag==='button'&&list(x).some(y=>y.tag==='ha-icon'&&y.attrs.icon==='mdi:beer'));
+ assert.ok(pick);pick.onclick();
  await f.onsubmit({preventDefault(){}});
- assert.equal(p.logs.length,1);assert.deepEqual(p.logs[0].group_icons,{'Getränke':p.iconChoices().find(x=>x.name==='Bierflasche').icon});
+ assert.equal(p.logs.length,1);assert.deepEqual(p.logs[0].group_icons,{'Getränke':'mdi:beer'});
  assert.equal(d.open,false);
 });
 test('Mehrere neue Ebenen sind ohne Symbol in einem Schritt speicherbar',async()=>{
@@ -229,4 +232,14 @@ test('Mehrere neue Ebenen sind ohne Symbol in einem Schritt speicherbar',async()
  await f.onsubmit({preventDefault(){}});assert.equal(p.logs.length,0);
  await f.onsubmit({preventDefault(){}});
  assert.deepEqual(p.logs[0].group_icons,{Neue:null,'Neue / Untergruppe':null});
+});
+
+test('Standardvorschläge nutzen Home-Assistant-MDI; vorhandene private Motive bleiben erhalten',()=>{
+ const p=setup();
+ const a={name:'Tomaten',category:'Gemüse'};
+ assert.match(p.articleIcon(a),/^mdi:/);
+ assert.equal(p.articleIcon({...a,icon:'🍅'}),'🍅');
+ p.reference.groups={'Obst':'🍎'};
+ assert.equal(p.iconForGroup(['Obst']),'🍎');
+ assert.match(p.iconForGroup(['Getränke']),/^mdi:/);
 });

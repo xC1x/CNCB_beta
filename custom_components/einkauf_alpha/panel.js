@@ -224,7 +224,7 @@ class EinkaufAlphaPanel extends HTMLElement {
     return source;
   }
   groupName(path){return this.state.group_meta?.[path.join(' / ')]?.name||path.at(-1);}
-  iconForGroup(path,ignoreOverride=false){const k=path.join(' / ');const chosen=this.state.group_meta?.[k]?.icon;if(!ignoreOverride&&chosen)return chosen;const g=this.reference.groups[k]||this.reference.groups[this.norm(k)];return (typeof g==='string'?g:g?.icon)||'mdi:folder-outline';}
+  iconForGroup(path,ignoreOverride=false){const k=path.join(' / ');const chosen=this.state.group_meta?.[k]?.icon;if(!ignoreOverride&&chosen)return chosen;const g=this.reference.groups[k]||this.reference.groups[this.norm(k)];return (typeof g==='string'?g:g?.icon)||this.foodSuggestions(this.groupName(path),'','',this.standardIcons())[0]?.icon||'mdi:folder-outline';}
   get stores(){return [['aldi','Aldi','mdi:cart-outline'],['lidl','Lidl','mdi:cart-outline'],['bauer','Bauer','mdi:tractor'],['dm','dm','mdi:shopping-outline'],[null,'Egal','mdi:shuffle-variant']];}
   storeName(v){return this.stores.find(([id])=>id===v)?.[1]||'Egal';}
   pick(id){if(this.selected!==id)this.override=undefined;this.selected=id;this.draw();}
@@ -290,7 +290,10 @@ class EinkaufAlphaPanel extends HTMLElement {
     this.motifIndex=matches;
     return this.cachedIconChoices;
   }
-  articleIcon(a){return a.icon||this.meta(a).icon;}
+  standardIcons(){return EINKAUF_ALPHA_FOOD_ICONS;}
+  articleIcon(a){
+    return a.icon||this.meta(a).icon||this.foodSuggestions(a.name,a.category,a.subgroup,this.standardIcons())[0]?.icon||'mdi:tag-outline';
+  }
   iconNode(icon){
     if(typeof icon!=='string')return null;
     if(icon.startsWith('motif:')){this.iconChoices();return this.iconNode(this.motifIndex.get(icon)?.raw);}
@@ -478,18 +481,18 @@ class EinkaufAlphaPanel extends HTMLElement {
     f.save(()=>({action:'clear_open',scope}));f.show();
   }
   iconSearchKey(v){return this.norm(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ß/g,'ss');}
-  foodMatches(q) {
+  foodMatches(q,choices=this.iconChoices()) {
     const needle=this.iconSearchKey(q), terms=needle.split(/\s+/).filter(Boolean);
-    return this.iconChoices().map((x,i)=>({x,i,n:this.iconSearchKey(x.name),h:this.iconSearchKey([x.name,x.icon,...x.tags].join(' '))}))
+    return choices.map((x,i)=>({x,i,n:this.iconSearchKey(x.name),h:this.iconSearchKey([x.name,x.icon,...x.tags].join(' '))}))
       .filter(x=>terms.every(t=>x.h.includes(t))).sort((a,b)=>{
         const score=o=>(o.x.raw?10:0)+(!needle?0:o.n===needle?3:o.n.startsWith(needle)?2:o.n.includes(needle)?1:0);
         return score(b)-score(a)||a.i-b.i;
       }).map(o=>o.x);
   }
-  foodSuggestions(name,category,subgroup){
+  foodSuggestions(name,category,subgroup,choices=this.iconChoices()){
     const words=(s)=>this.iconSearchKey(s).split(/[^a-z0-9]+/).filter(t=>t.length>=3&&!['und','oder','mit','ohne','fur','blau','grun','rot','eins','zwei'].includes(t));
     const a=words(name), b=words([category,subgroup].join(' '));
-    return this.iconChoices().map((x,i)=>{
+    return choices.map((x,i)=>{
       const n=this.iconSearchKey(x.name), tags=x.tags.map(t=>this.iconSearchKey(t)), en=this.iconSearchKey(x.icon);
       const points=(tokens)=>tokens.reduce((sum,t)=>sum+(n===t?9:tags.includes(t)?6:n.includes(t)?4:tags.some(g=>g.includes(t))?2:en.includes(t)?1:0),0);
       return {x,i,score:4*points(a)+points(b)};
@@ -516,7 +519,12 @@ class EinkaufAlphaPanel extends HTMLElement {
       chosen.replaceChildren();if(value){const art=this.iconNode(value);if(art)chosen.append(art);}
       const name=this.iconChoices().find(x=>x.icon===selected.value)?.name;
       chosen.append(this.el('span',selected.value?(name||'Eigenes Symbol'):ref?'Bisheriges Symbol':'Kein Symbol'));
-      caption.textContent=search.value.trim()?'Suchergebnisse':'Vorschläge';const suggested=this.foodSuggestions(...context.map(e=>e.value)); const matches=search.value.trim()?this.foodMatches(search.value):suggested.length?suggested:this.foodMatches('').slice(0,6);list.replaceChildren();
+      caption.textContent=search.value.trim()?'Suchergebnisse':'Vorschläge';
+      const [subject='',category='',subgroup='']=context.map(e=>e.value);
+      const choices=this.standardIcons();
+      const suggested=this.foodSuggestions(subject,category,subgroup,choices);
+      const matches=search.value.trim()?this.foodMatches(search.value,choices):suggested.length?suggested:choices.slice(0,6);
+      list.replaceChildren();
       for(const row of matches){const b=this.tile(row.name,row.icon,()=>{selected.value=row.icon;redraw();},selected.value===row.icon?'picked':'');b.setAttribute('aria-pressed',String(selected.value===row.icon));list.append(b);}
       if(!matches.length)list.append(this.el('p','Keine passenden Symbole.'));
     };
