@@ -139,7 +139,9 @@ const ALPHA_EXTRA_CSS=`
 .alpha5[data-button-color] .ep-live-card:not([data-pressed]):not([data-count]){background:var(--alpha-button)}
 .alpha5[data-button-color] .ep-live-card[data-count]{background:color-mix(in srgb,var(--alpha-button) 72%,#65a568)}
 .alpha5[data-text-color] :is(button,.ep-live-card,.shop-row,.meta,.alpha-update){color:var(--alpha-text)}
+.alpha5[data-button-color] :is(button.active:not(.ep-qty):not(.ep-live-name),.ep-live-card[data-pressed]){background:color-mix(in srgb,var(--alpha-button) 65%,var(--primary-color,#0c6998));box-shadow:inset 0 0 0 1px var(--primary-color,#0c6998)}
 .alpha5[data-text-color] .ep-live-card{--ep-foreground:var(--alpha-text)}
+.alpha5[data-text-color] .ep-live-card #name{color:var(--alpha-text)}
 .alpha5 .store-tint{border-color:var(--alpha-store)!important;background:color-mix(in srgb,var(--alpha-store) 22%,var(--alpha-button,var(--ha-card-background,#222529)))!important}
 .alpha5 .store-tint:is(.active,[data-pressed]){background:color-mix(in srgb,var(--alpha-store) 60%,var(--alpha-button,var(--ha-card-background,#222529)))!important}
 .shop-row{display:grid;grid-template-columns:26px minmax(0,1fr) auto;align-items:center;position:relative;padding:28px 4px 8px;gap:6px;min-height:36px}

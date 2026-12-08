@@ -1,5 +1,8 @@
 # Versionsverlauf
 
+## 1.1.2
+- Die eingestellte Schriftfarbe gilt auch auf Kacheln mit Mengen-Badge. Ausgewählte Knöpfe berücksichtigen ebenfalls die gewählte Knopffarbe; eine eigene Ladenfarbe hat weiter Vorrang.
+
 ## 1.1.1
 - Reguläres Marketplace-Update ohne Vorabversions-Schalter. Die App bleibt Einkaufsliste Alpha.
 - Die aktive Versionsnummer steht direkt neben Alpha. Die bereits veröffentlichten Datum- und Mengen-Badges sind in diesem Release enthalten.

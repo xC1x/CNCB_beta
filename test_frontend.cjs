@@ -338,8 +338,8 @@ test('Termin und geplante Menge erscheinen auf Artikel und Ahnen unabhängig vom
 
 test('Versionsanzeige übernimmt die vollständige Release-Version aus HA',()=>{
  const p=setup(),badge=new E('span');p.shadowRoot.querySelector=()=>badge;
- p.panel={config:{version:'1.1.1'}};
- assert.equal(badge.textContent,'Alpha 1.1.1');
+ p.panel={config:{version:'1.1.2'}};
+ assert.equal(badge.textContent,'Alpha 1.1.2');
 });
 test('Direktes Update öffnet nur den passenden nativen Dialog, sonst Link',async()=>{
  const p=setup(),calls=[],events=[];let fallback=0;
