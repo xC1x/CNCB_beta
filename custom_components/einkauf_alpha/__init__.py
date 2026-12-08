@@ -19,7 +19,7 @@ DOMAIN = "einkauf_alpha"
 _LOGGER = logging.getLogger(__name__)
 _PANEL = "einkauf-alpha"
 _PANEL_ASSET = "/api/einkauf_alpha/panel.js"
-_PANEL_VERSION = "1.1.0-alpha.7"
+_PANEL_VERSION = "1.1.1"
 _SETUP = f"{DOMAIN}_setup"
 CONFIG_SCHEMA = vol.Schema({vol.Optional(DOMAIN): vol.Schema({
     vol.Optional("api_url"): cv.string,

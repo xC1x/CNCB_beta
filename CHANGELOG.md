@@ -1,5 +1,9 @@
 # Versionsverlauf
 
+## 1.1.1
+- Reguläres Marketplace-Update ohne Vorabversions-Schalter. Die App bleibt Einkaufsliste Alpha.
+- Die aktive Versionsnummer steht direkt neben Alpha. Die bereits veröffentlichten Datum- und Mengen-Badges sind in diesem Release enthalten.
+
 ## 1.1.0-alpha.7
 - Der Update-Knopf öffnet bei verfügbarer Update-Entität den nativen HA-Dialog direkt. Sonst führt er zum Marketplace-Eintrag. Installation nur nach eigener Bestätigung.
 - Die Einkaufsliste zeigt die vollständige Versionsnummer, identisch mit Manifest, Marketplace-Release und GitHub-Tag.

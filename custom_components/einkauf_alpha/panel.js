@@ -167,7 +167,7 @@ class EinkaufAlphaPanel extends HTMLElement {
   set panel(value){this._panel=value;this.syncVersion();}
   syncVersion(){
     const label=this.shadowRoot.querySelector('.alpha-version'), v=this._panel?.config?.version;
-    if(label)label.textContent=typeof v==='string'&&v?v:'Alpha';
+    if(label)label.textContent=typeof v==='string'&&v?'Alpha '+v:'Alpha';
   }
   set hass(v) { this._hass=v; if(this.isConnected && !this.initial && v) this.start(); }
   connectedCallback(){
