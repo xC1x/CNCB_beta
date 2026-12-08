@@ -26,6 +26,55 @@ class BackendTest(unittest.TestCase):
    d.execute("insert into aliases values('paradeiser','abc')")
    d.execute("insert into shopping(id,position,article_id,name,qty,complete,source) values('historic',1,'abc','Tomaten alt',5,1,'import')")
  def rows(self): return state(self.p)
+ def test_catalog_article_removal_preserves_all_shopping_rows(self):
+  with db.connect(self.p) as d:
+   d.execute("insert into stores values(1,'Test')")
+   d.execute("insert into article_store values('abc',1,'default')")
+   d.execute("insert into barcode values('111','abc',1)")
+  action(self.p,action='add',article_id='abc',qty=3,note='Behalten')
+  action(self.p,action='catalog_order_save',path='Gemuese / Frisch',items=['a:abc','g:Andere'])
+  before=self.rows()[1]
+  action(self.p,action='catalog_delete',article_id='abc')
+  with db.connect(self.p) as d:
+   out=db.get_state(d)
+   for table in ('aliases','article_store','barcode'):
+    self.assertFalse(d.execute('select 1 from '+table).fetchall())
+   self.assertEqual(d.execute('pragma foreign_key_check').fetchall(),[])
+  self.assertEqual(out['catalog'],[])
+  self.assertEqual(out['shopping'],[dict(row,article_id=None) for row in before])
+  self.assertIn('Gemuese / Frisch',out['group_meta'])
+  self.assertEqual(out['display_order']['Gemuese / Frisch'],['g:Andere'])
+  with self.assertRaises(db.ValidationError):
+   action(self.p,action='catalog_delete',article_id='abc')
+
+ def test_group_removal_is_nonrecursive_and_cleans_order(self):
+  action(self.p,action='catalog_group_save',path='Gemuese',name='Gemüse',icon='mdi:food')
+  action(self.p,action='catalog_group_save',path='Gemuese / Andere',name='Andere',icon=None)
+  action(self.p,action='catalog_order_save',path='Gemuese',items=['g:Andere','g:Frisch'])
+  action(self.p,action='catalog_order_save',path='Gemuese / Andere',items=[])
+  for path in ('Gemuese','Gemuese / Frisch'):
+   with self.assertRaisesRegex(db.ValidationError,'enthält Artikel'):
+    action(self.p,action='catalog_group_delete',path=path)
+  action(self.p,action='catalog_delete',article_id='abc')
+  with self.assertRaisesRegex(db.ValidationError,'enthält Untergruppen'):
+   action(self.p,action='catalog_group_delete',path='Gemuese')
+  action(self.p,action='catalog_group_delete',path='Gemuese / Andere')
+  with db.connect(self.p) as d:
+   out=db.get_state(d)
+  self.assertNotIn('Gemuese / Andere',out['group_meta'])
+  self.assertNotIn('Gemuese / Andere',out['display_order'])
+  self.assertEqual(out['display_order']['Gemuese'],['g:Frisch'])
+  self.assertEqual(out['group_meta']['Gemuese']['name'],'Gemüse')
+
+ def test_private_nested_group_cannot_be_removed_while_in_use(self):
+  path='Gemuese / Frisch / Salate'
+  ref={'articles':{'Tomaten':{'path':path.split(' / ')}}}
+  action(self.p,action='catalog_group_save',path=path,name='Salate',icon=None)
+  with self.assertRaisesRegex(db.ValidationError,'enthält Artikel'), db.connect(self.p) as d:
+   db.change(d,{'action':'catalog_group_delete','path':path},reference=ref)
+  with db.connect(self.p) as d:
+   self.assertIn(path,db.get_state(d)['group_meta'])
+
  def test_legacy_migration(self):
   with db.connect(self.p) as d:
    d.execute('alter table catalog drop column default_store')

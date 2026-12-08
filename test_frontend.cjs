@@ -243,3 +243,30 @@ test('Standardvorschläge nutzen Home-Assistant-MDI; vorhandene private Motive b
  assert.equal(p.iconForGroup(['Obst']),'🍎');
  assert.match(p.iconForGroup(['Getränke']),/^mdi:/);
 });
+
+test('Katalogartikel: Löschen braucht Bestätigung, Abbrechen sendet nichts',async()=>{
+ const p=setup(),d=p.shadowRoot.querySelector('dialog');
+ p.edit(p.state.catalog[0]);button(d,'Artikel löschen').onclick();
+ assert.ok(list(d).some(e=>e.textContent==='Artikel löschen?'));
+ button(d,'Abbrechen').onclick();assert.equal(d.open,false);assert.deepEqual(p.logs,[]);
+ p.edit(p.state.catalog[0]);button(d,'Artikel löschen').onclick();
+ assert.deepEqual(p.logs,[]);
+ await d.children[0].onsubmit({preventDefault(){}});
+ assert.deepEqual(p.logs,[{action:'catalog_delete',article_id:'m'}]);
+ assert.equal(d.open,false);
+ p.edit(null);assert.equal(button(d,'Artikel löschen'),undefined);
+});
+test('Gruppen: API-Schutz anzeigen; nach Erfolg zur Elterngruppe',async()=>{
+ const p=setup(),d=p.shadowRoot.querySelector('dialog');
+ p.path=['Gemüse','Wurzeln'];
+ const real=p.change;p.change=async()=>{p.error='Die Gruppe enthält Artikel.';return false;};
+ p.editGroup(p.path,true);button(d,'Gruppe löschen').onclick();
+ await d.children[0].onsubmit({preventDefault(){}});
+ assert.equal(d.open,true);
+ assert.ok(list(d).some(e=>e.attrs.role==='status'&&e.textContent==='Die Gruppe enthält Artikel.'));
+ p.change=real;
+ await d.children[0].onsubmit({preventDefault(){}});
+ assert.deepEqual(p.logs,[{action:'catalog_group_delete',path:'Gemüse / Wurzeln'}]);
+ assert.equal(p.path.join('/'),'Gemüse');assert.equal(d.open,false);
+ p.editGroup([],false);assert.equal(button(d,'Gruppe löschen'),undefined);
+});

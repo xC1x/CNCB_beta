@@ -109,6 +109,65 @@ def catalog_group_save(d,q):
    raise ValidationError("Der Gruppenname ist hier bereits vergeben.")
  d.execute("insert into catalog_group_meta values(?,?,?) on conflict(path) do update set name=excluded.name, icon=excluded.icon",(path,name,icon))
 
+def visible_group_path(article, reference):
+ raw=[article["category"], *((article["subgroup"] or "").split(" / ") if article["subgroup"] else [])]
+ if article["catalog_edited"]: return raw
+ refs=(reference or {}).get("articles",{})
+ match=refs.get(article["name"]) or refs.get(key(article["name"])) or {}
+ nested=match.get("path") if isinstance(match,dict) else None
+ path=nested if (isinstance(nested,list) and nested[:len(raw)]==raw
+                 and all(isinstance(part,str) for part in nested)) else raw
+ if " / ".join(path) in ("Backzutaten / Mandeln","Backzutaten / Nüsse"):
+  name=key(article["name"])
+  if name.startswith(("gehackt","gemahlen")): return [*path,"Gehackt oder gemahlen"]
+  if name.startswith(("gehobelt","ganz")): return [*path,"Gehobelt oder ganz"]
+ return path
+
+def retain_group(d, parts):
+ if not parts: return
+ try: path=group_path(" / ".join(parts))
+ except ValidationError: return
+ d.execute("insert or ignore into catalog_group_meta(path,name,icon) values(?,?,null)",(path,parts[-1]))
+
+def remove_order_item(d, identifier, *, parent=None):
+ for path,raw in d.execute("select path,items from catalog_display_order").fetchall():
+  if parent is not None and path!=parent: continue
+  order=json.loads(raw)
+  if identifier in order:
+   d.execute("update catalog_display_order set items=? where path=?",
+     (json.dumps([i for i in order if i!=identifier],ensure_ascii=False),path))
+
+def catalog_delete(d,q,reference):
+ item=clean_str(q.get("article_id"),120,"Artikel")
+ d.execute("begin immediate")
+ article=d.execute("select * from catalog where id=?",(item,)).fetchone()
+ if article is None: raise ValidationError("Artikel unbekannt.")
+ retain_group(d,visible_group_path(article,reference))
+ # Keep all list entries, including quantities, dates, notes and purchase history.
+ d.execute("update shopping set article_id=null where article_id=?",(item,))
+ d.execute("delete from aliases where article_id=?",(item,))
+ d.execute("delete from article_store where article_id=?",(item,))
+ d.execute("delete from barcode where article_id=?",(item,))
+ d.execute("delete from catalog where id=?",(item,))
+ remove_order_item(d,"a:"+item)
+
+def catalog_group_delete(d,q,reference):
+ path=group_path(q.get("path"))
+ parts=path.split(" / ")
+ d.execute("begin immediate")
+ for a in d.execute("select * from catalog where category=?",(parts[0],)):
+  raw=[a["category"],*((a["subgroup"] or "").split(" / ") if a["subgroup"] else [])]
+  if any(p[:len(parts)]==parts for p in (raw,visible_group_path(a,reference))):
+   raise ValidationError("Die Gruppe enthält Artikel. Verschiebe oder lösche sie zuerst.")
+ if d.execute("select 1 from catalog_group_meta where substr(path,1,?)=?",
+              (len(path)+3,path+" / ")).fetchone():
+  raise ValidationError("Die Gruppe enthält Untergruppen. Lösche diese zuerst.")
+ if not d.execute("delete from catalog_group_meta where path=?",(path,)).rowcount:
+  raise ValidationError("Gruppe unbekannt oder nicht mehr vorhanden.")
+ retain_group(d,parts[:-1])
+ d.execute("delete from catalog_display_order where path=?",(path,))
+ remove_order_item(d,"g:"+parts[-1],parent=" / ".join(parts[:-1]))
+
 def catalog_order_save(d,q):
  path=group_path(q.get("path"),root=True)
  items=q.get("items")
@@ -338,7 +397,7 @@ def adjust_qty(d,q,today):
  count=d.execute("select coalesce(sum(qty),0) from shopping where "+ready,params).fetchone()[0]
  return {"ok":True,"count":count,"changed":changed}
 
-def change(d, q, *, today=None):
+def change(d, q, *, today=None, reference=None):
  route=q.get("action")
  if route=="catalog_group_preview":
   return preview_article_groups(d,q)
@@ -346,6 +405,12 @@ def change(d, q, *, today=None):
   return adjust_qty(d,q,today)
  elif route=="catalog_group_save":
   catalog_group_save(d,q)
+  return {"ok":True}
+ elif route=="catalog_delete":
+  catalog_delete(d,q,reference)
+  return {"ok":True}
+ elif route=="catalog_group_delete":
+  catalog_group_delete(d,q,reference)
   return {"ok":True}
  elif route=="catalog_order_save":
   catalog_order_save(d,q)

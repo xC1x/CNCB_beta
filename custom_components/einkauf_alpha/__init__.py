@@ -42,7 +42,7 @@ def read_reference(path):
         return None
 
 class LocalStore:
-    def __init__(self, path): self.path = path
+    def __init__(self, path): self.path, self.reference = path, None
     def initialize(self):
         if not self.path.exists():
             with connect(self.path) as db:
@@ -55,7 +55,7 @@ class LocalStore:
             return get_state(d)
     def _change(self, action):
         if not self.path.is_file(): raise OSError("Alpha database is unavailable")
-        with connect(self.path) as d: return change(d,action)
+        with connect(self.path) as d: return change(d,action,reference=self.reference)
     async def run(self,hass,action):
         if action is None: return await hass.async_add_executor_job(self._state)
         return await hass.async_add_executor_job(self._change,action)
@@ -114,6 +114,7 @@ async def _activate(hass, opt):
     reference = await hass.async_add_executor_job(
         read_reference, Path(hass.config.path(".storage", "einkauf_alpha_reference.json"))
     )
+    if isinstance(store, LocalStore): store.reference = reference
     flags = hass.data.setdefault(_SETUP, set())
     if not async_panel_exists(hass, _PANEL):
         if "static" not in flags:
@@ -175,7 +176,7 @@ async def ws_state(hass,connection,msg):
 @ws.async_response
 @ws.websocket_command({"type":"einkauf_alpha/change",
     "data":vol.Schema({
-        "action":vol.In(("add","complete","undo","catalog_save","catalog_set_store","settings_save","clear_open","undo_clear","adjust_qty","reset_qty","clear_done","catalog_group_save","catalog_order_save","catalog_group_preview")),
+        "action":vol.In(("add","complete","undo","catalog_save","catalog_set_store","settings_save","clear_open","undo_clear","adjust_qty","reset_qty","clear_done","catalog_group_save","catalog_order_save","catalog_group_preview","catalog_delete","catalog_group_delete")),
         vol.Optional("article_id"):str,vol.Optional("id"):str,vol.Optional("name"):str,
         vol.Optional("qty"):int,vol.Optional("needed_on"):str,vol.Optional("buy_from"):str,
         vol.Optional("note"):str,

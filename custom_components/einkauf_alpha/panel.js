@@ -543,20 +543,20 @@ class EinkaufAlphaPanel extends HTMLElement {
     const f=this.el('form'); f.append(this.el('h2',title));
     const status=this.el('p');status.setAttribute('role','status');
     const foot=this.el('footer'),submit=this.el('button',submitLabel);
-    submit.type='submit';submit.className='active';foot.append(this.btn('Abbrechen',()=>dialog.close()),submit);
+    const cancel=this.btn('Abbrechen',()=>dialog.close());submit.type='submit';submit.className='active';foot.append(cancel,submit);
     const field=(label,elem,where=f)=>{let l=this.el('label',label);l.append(elem);where.append(l);return elem;};
     const input=(label,type,value='',where=f)=>{const i=this.el('input');i.type=type;i.value=value;return field(label,i,where);};
     const show=()=>{f.append(status,foot);dialog.className=['Artikel bearbeiten','Neuer Artikel','Gruppe bearbeiten','Neue Gruppe','Anordnung bearbeiten'].includes(title)?'wide-editor':'';dialog.append(f);dialog.showModal();};
-    const save=(fn,beforeSave)=>{f.onsubmit=async e=>{e.preventDefault();submit.disabled=true;status.textContent='';
+    const save=(fn,beforeSave,onSuccess)=>{f.onsubmit=async e=>{e.preventDefault();submit.disabled=true;status.textContent='';
       try{
         const data=beforeSave?await beforeSave(fn()):fn();
         if(data===null)return;
-        if(await this.change(data)){dialog.close();this.draw();}
+        if(await this.change(data)){onSuccess?.();dialog.close();this.draw();}
         else status.textContent=this.error||'Nicht gespeichert.';
       }catch(err){status.textContent=err?.message||'Nicht gespeichert.';}
       finally{submit.disabled=false;}
     };};
-    return {f,field,input,show,save,submit,dialog};
+    return {f,field,input,show,save,submit,dialog,cancel};
   }
   add(a){
     const f=this.form(a?a.name:'Artikel hinzufügen','Hinzufügen');
@@ -573,6 +573,15 @@ class EinkaufAlphaPanel extends HTMLElement {
       if(need.value)data.needed_on=need.value;if(from.value)data.buy_from=from.value;if(note.value.trim())data.note=note.value.trim();this.override=undefined;return data;
     });f.show();
   }
+  confirmCatalogDelete(title,label,detail,data,onDelete){
+    const dialog=this.shadowRoot.querySelector('dialog');dialog.close();
+    const f=this.form(title,'Löschen');
+    f.f.append(this.el('p',label),this.el('p',detail));
+    // Keep cancellation the safe default, including for keyboard users.
+    f.show();
+    f.save(()=>data,null,onDelete);
+    f.cancel.focus();
+  }
   editGroup(path,existing){
     const f=this.form(existing?'Gruppe bearbeiten':'Neue Gruppe','Speichern');
     const parent=existing?path.slice(0,-1):path;
@@ -588,6 +597,11 @@ class EinkaufAlphaPanel extends HTMLElement {
     const inherited=existing?this.iconForGroup(path,true):null;
     const icon=this.iconPicker(f,{icon:prior?.icon||null,group:true,inherited},[name]);
     validate();
+    if(existing)f.f.append(this.btn('Gruppe löschen',()=>this.confirmCatalogDelete(
+      'Gruppe löschen?',label,'Nur leere Gruppen ohne Untergruppen können gelöscht werden.',
+      {action:'catalog_group_delete',path:key},()=>{
+        if(path.every((part,i)=>this.path[i]===part)){this.path=parent;this.query='';}
+      }), 'small clear-list'));
     f.save(()=>({action:'catalog_group_save',path:existing?key:[...path,name.value.trim().normalize('NFC')].join(' / '),name:name.value,icon:icon.value}));
     f.show();
   }
@@ -662,6 +676,9 @@ class EinkaufAlphaPanel extends HTMLElement {
     const children=Array.from(f.f.children).slice(1);for(const node of children)fields.append(node);
     f.f.replaceChildren(f.f.children[0],editor);editor.append(fields,stores);
     const store=this.editorStores(fields,stores,a);
+    if(a)fields.append(this.btn('Artikel löschen',()=>this.confirmCatalogDelete(
+      'Artikel löschen?',a.name,'Der Artikel verschwindet aus dem Katalog. Einkaufslisten und gekaufte Einträge bleiben erhalten.',
+      {action:'catalog_delete',article_id:a.id}), 'small clear-list'));
     f.save(()=>{const canonical=[];for(const part of [category.value,...subgroup.value.split('/')].map(x=>x.trim()).filter(Boolean)){const match=this.catalogEntries(canonical).find(a=>a.group&&(this.norm(a.name)===this.norm(part)||this.norm(a.key)===this.norm(part)));canonical.push(match?.key||part);}const data={action:'catalog_save',name:name.value,category:canonical[0]||category.value,subgroup:canonical.slice(1).join(' / ')||null,icon:icon.value,default_store:store.value||null};if(a){data.article_id=a.id;if(icon.value===null&&!a.icon)delete data.icon;}return data;},a?undefined:this.groupIconConfirmation(f,category,subgroup));f.show();
   }
 }
