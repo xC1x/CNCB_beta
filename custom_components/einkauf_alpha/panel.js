@@ -148,7 +148,7 @@ const ALPHA_EXTRA_CSS=`
 .alpha5 .store-tint:is(.active,[data-pressed]){background:color-mix(in srgb,var(--alpha-store) 60%,var(--alpha-button,var(--ha-card-background,#222529)))!important}
 .shop-row{display:grid;grid-template-columns:26px minmax(0,1fr) auto;align-items:center;position:relative;padding:28px 4px 8px;gap:6px;min-height:36px}
 .shop-row .shop-qty{position:absolute;top:4px;right:4px}
-.shop-row .shop-later{position:absolute;top:4px;left:4px}
+.planned-dates{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));max-width:640px}
 .shop-row :is(.ref-icon,.ref-emoji,ha-icon){width:23px;height:23px;--mdc-icon-size:23px}
 .shop-row .shop-copy{min-width:0;overflow-wrap:anywhere}
 .shop-row .shop-note{white-space:pre-wrap;color:inherit;margin-top:3px}
@@ -176,7 +176,7 @@ class EinkaufAlphaPanel extends HTMLElement {
   constructor() {
     super(); this.attachShadow({mode:'open'}); this.state=null; this.page='catalog'; this.path=[];
     this.busy=false; this.query=''; this.holding=new Map(); this.selected=null;
-    this.override=undefined; this.listStore=undefined; this.showLater=false; this.reference={articles:{},groups:{},style:{},layout:[]};
+    this.override=undefined; this.listStore=undefined; this.showLater=false; this.laterDate=null; this.reference={articles:{},groups:{},style:{},layout:[]};
   }
   set panel(value){this._panel=value;this.syncVersion();}
   syncVersion(){
@@ -552,32 +552,65 @@ class EinkaufAlphaPanel extends HTMLElement {
     s.value=value||'';return s;
   }
   shopping(out){
-    const [main,side]=this.columns(out);const done=this.page==='done', now=Date.now(),date=this.today();
+    const done=this.page==='done', now=Date.now(),date=this.today();
+    const future=this.state.shopping.filter(x=>!x.complete&&x.buy_from&&x.buy_from>date);
+    if(!done&&this.showLater){this.plannedShopping(out,future,date,now);return;}
+    const [main,side]=this.columns(out);
     const matches=x=>this.listStore===undefined||(x.store||null)===this.listStore||(!x.store&&this.listStore!==null);
-    const future=this.state.shopping.filter(x=>matches(x)&&!x.complete&&x.buy_from&&x.buy_from>date);
-    const current=this.state.shopping.filter(x=>matches(x)&&(done?x.complete&&x.trip_current===1:
+    const rows=this.state.shopping.filter(x=>matches(x)&&(done?x.complete&&x.trip_current===1:
       (!x.complete&&(!x.buy_from||x.buy_from<=date))||x.trip_current===1&&(this.holding.get(x.id)>now||this.holdUntil(x)>now)));
-    const later=!done&&this.showLater;
-    const heading=done?'Schon gekauft':later?'Für später':'Im Laden';
-    main.append(this.el('h2',heading));
-    if(!done){
-      const toggle=this.btn(later?'Zurück zum Einkauf':'Für später ('+future.length+')',()=>{this.showLater=!later;this.draw();},'small later-toggle');
-      toggle.setAttribute('aria-pressed',String(later));main.append(toggle);
-    }
-    const rows=later?future:current;
-    if(!rows.length)main.append(this.el('p',done?'Noch nichts abgehakt.':later?'Nichts für später geplant.':'Hier ist nichts offen.'));
-    for(const x of rows)main.append(this.shoppingRow(x,later));
+    main.append(this.el('h2',done?'Schon gekauft':'Im Laden'));
+    if(!done)main.append(this.btn('Für später ('+future.length+')',()=>{this.showLater=true;this.laterDate=null;this.draw();},'small later-toggle'));
+    if(!rows.length)main.append(this.el('p',done?'Noch nichts abgehakt.':'Hier ist nichts offen.'));
+    for(const x of rows)main.append(this.shoppingRow(x,false));
     side.append(this.el('h2','Läden'));const g=this.el('div');g.className='stores';side.append(g);
     for(const [id,name,icon] of [[undefined,'Alle','mdi:view-list-outline'],...this.stores]){
       const b=this.tile(name,icon,()=>{this.listStore=id;this.draw();},this.listStore===id?'active':'');b.setAttribute('aria-pressed',String(this.listStore===id));g.append(id===undefined?b:this.storeTint(b,id));
     }
     side.append(this.btn('Aktualisieren',()=>this.load(),'primary'));
     const clear=this.btn('Liste leeren',()=>done?this.clearPurchased():this.clearList(),'small clear-list');
-    clear.disabled=this.busy||later||(done?!rows.length:!this.state.shopping.some(x=>this.clearMatches(x,this.listScope(),date)));side.append(clear);
-    if(!done&&!later){
-      const last=this.state.recent_clear;
-      if(last&&Date.parse(last.expires_at)>now){const undo=this.btn('Leeren rückgängig',()=>this.change({action:'undo_clear',batch_id:last.batch_id}),'small');undo.disabled=this.busy;main.append(this.el('p',last.count+' entfernt ('+this.scopeLabel(last.scope)+').'),undo);}
+    clear.disabled=this.busy||(done?!rows.length:!this.state.shopping.some(x=>this.clearMatches(x,this.listScope(),date)));side.append(clear);
+    if(!done)this.showClearUndo(main,now,false);
+  }
+  plannedDateLabel(date){return 'Ab '+date.split('-').reverse().join('.');}
+  plannedShopping(out,future,today,now){
+    if(this.laterDate&&this.laterDate<=today)this.laterDate=null;
+    const date=this.laterDate;
+    out.append(this.el('h2',date?this.plannedDateLabel(date):'Für später'));
+    const nav=this.el('div');nav.className='toolbar';
+    nav.append(this.btn('Zurück zum aktuellen Einkauf',()=>{this.showLater=false;this.laterDate=null;this.draw();},'small'));
+    if(date)nav.append(this.btn('Zurück zur Terminübersicht',()=>{this.laterDate=null;this.draw();},'small'));
+    out.append(nav);
+    if(!date){
+      const dates=[...new Set(future.map(x=>x.buy_from))].sort();
+      const choices=this.el('div');choices.className='stores planned-dates';
+      for(const day of dates)choices.append(this.btn(this.plannedDateLabel(day),()=>{this.laterDate=day;this.draw();},'small'));
+      if(dates.length)out.append(choices);else out.append(this.el('p','Nichts für später geplant.'));
+    }else{
+      const rows=future.filter(x=>x.buy_from===date);
+      for(const row of rows)out.append(this.shoppingRow(row,true));
+      if(!rows.length)out.append(this.el('p','Für dieses Datum ist nichts geplant.'));
+      const clear=this.btn('Liste leeren',()=>this.clearPlannedList(date),'small clear-list');
+      clear.disabled=this.busy||!rows.length;out.append(clear);
     }
+    this.showClearUndo(out,now,true,date);
+  }
+  clearPlannedList(date){
+    if(date<=this.today())return;
+    const count=this.state.shopping.filter(x=>!x.complete&&x.buy_from===date).length;
+    if(!count)return;
+    const f=this.form('Liste leeren ('+this.plannedDateLabel(date)+')?','Liste leeren');
+    f.f.append(this.el('p',count+' '+(count===1?'Position':'Positionen')+' für dieses Datum entfernen?'));
+    f.f.append(this.el('p','Der aktuelle Einkauf und andere Termine bleiben erhalten.'));
+    f.save(()=>({action:'clear_open',scope:'all',planned_for:date}));f.show();
+  }
+  showClearUndo(out,now,planned,date=null){
+    const last=this.state.recent_clear;
+    if(!last||!(Date.parse(last.expires_at)>now))return;
+    const day=last.scope.startsWith('planned:')?last.scope.slice(8):null;
+    if(planned!==Boolean(day)||(date&&day!==date))return;
+    const undo=this.btn('Leeren rückgängig',()=>this.change({action:'undo_clear',batch_id:last.batch_id}),'small');
+    undo.disabled=this.busy;out.append(this.el('p',last.count+' entfernt ('+(day?this.plannedDateLabel(day):this.scopeLabel(last.scope))+').'),undo);
   }
   shoppingRow(x,later){
     const row=this.el('div');const open=!later&&!x.complete;row.className='row shop-row'+(x.complete?' done':open?' shop-open':'');
@@ -590,7 +623,6 @@ class EinkaufAlphaPanel extends HTMLElement {
     if(x.note){const note=this.el('small',x.note);note.className='meta shop-note';copy.append(note);}
     row.append(copy);
     const n=this.el('span',String(x.qty));n.className='shop-badge shop-qty';n.setAttribute('aria-label','Menge: '+x.qty);if(!open)row.append(n);
-    if(later&&x.buy_from){const due=this.el('time','Ab '+x.buy_from);due.dateTime=x.buy_from;due.className='shop-badge shop-later';row.append(due);}
     if(!later){
       const actions=this.el('div');actions.className='shop-actions';
       const all=this.btn(x.complete?'Rückgängig':x.qty>1?'Alles':'Abhaken',()=>this.change({action:x.complete?'undo':'complete',id:x.id}),'small');

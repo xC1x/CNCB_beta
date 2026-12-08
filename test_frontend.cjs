@@ -287,23 +287,38 @@ test('Gruppen: API-Schutz anzeigen; nach Erfolg zur Elterngruppe',async()=>{
  p.editGroup([],false);assert.equal(button(d,'Gruppe löschen'),undefined);
 });
 
-test('Im Laden zeigt Kommentar, Artikelicon und Menge; Für später ist ein eigener Knopf',()=>{
- const p=setup(),r=new E();
+test('Für später: sortierte Termine, isolierte Liste, Leeren und zurück zum aktuellen Einkauf',async()=>{
+ const p=setup(),r=new E(),d=p.shadowRoot.querySelector('dialog');
  p.today=()=>'2026-12-08';p.page='list';p.listStore='aldi';p.state.shopping=[
   {id:'now',article_id:'t',name:'Toast',qty:10,store:'aldi',note:'Dunkel toasten'},
   {id:'later',article_id:'t',name:'Toast später',qty:2,buy_from:'2026-12-26',store:'aldi',note:'Für den Besuch'},
-  {id:'other',name:'Nur dm',qty:1,buy_from:'2026-12-26',store:'dm'}
+  {id:'other',name:'Nur dm',qty:1,buy_from:'2026-12-26',store:'dm'},
+  {id:'early',name:'Früherer Termin',qty:1,buy_from:'2026-12-24'},
+  {id:'done',name:'Schon gekauft',qty:1,buy_from:'2026-12-25',complete:true}
  ];
- p.shopping(r);
- assert.ok(list(r).some(x=>x.textContent==='Dunkel toasten'));
- assert.ok(list(r).some(x=>x.tag==='ha-icon'));
- assert.ok(list(r).some(x=>x.attrs['aria-label']==='Menge: 10'));
- const future=button(r,'Für später (1)');assert.ok(future);future.onclick();
- r.replaceChildren();p.shopping(r);
- assert.ok(list(r).some(x=>x.className==='shop-badge shop-later'&&x.dateTime==='2026-12-26'));
- assert.ok(list(r).some(x=>x.textContent==='Für den Besuch'));
- assert.ok(!list(r).some(x=>x.textContent==='Nur dm'||x.textContent==='Dunkel toasten'));
- assert.equal(button(r,'Liste leeren').disabled,true);
+ const draw=()=>{r.replaceChildren();p.shopping(r);};
+ const shows=t=>list(r).some(x=>x.textContent===t);
+ draw();assert.ok(shows('Dunkel toasten'));assert.ok(list(r).some(x=>x.attrs['aria-label']==='Menge: 10'));
+ button(r,'Für später (3)').onclick();draw();
+ assert.deepEqual(list(r).filter(x=>x.tag==='button'&&x.textContent.startsWith('Ab ')).map(x=>x.textContent),['Ab 24.12.2026','Ab 26.12.2026']);
+ assert.ok(!shows('Nur dm'));assert.equal(button(r,'Liste leeren'),undefined);
+ button(r,'Ab 26.12.2026').onclick();draw();
+ assert.ok(shows('Toast später')&&shows('Nur dm')&&shows('Für den Besuch'));
+ assert.ok(!shows('Dunkel toasten')&&!shows('Früherer Termin'));
+ button(r,'Liste leeren').onclick();
+ assert.deepEqual(p.logs,[]);
+ await d.children[0].onsubmit({preventDefault(){}});
+ assert.deepEqual(p.logs,[{action:'clear_open',scope:'all',planned_for:'2026-12-26'}]);
+ p.state.shopping=p.state.shopping.filter(x=>x.buy_from!=='2026-12-26');
+ p.state.recent_clear={scope:'planned:2026-12-26',expires_at:new Date(Date.now()+60000).toISOString(),count:2,batch_id:'test'};
+ draw();assert.equal(button(r,'Liste leeren').disabled,true);
+ await button(r,'Leeren rückgängig').onclick();
+ assert.deepEqual(p.logs[1],{action:'undo_clear',batch_id:'test'});
+ button(r,'Zurück zur Terminübersicht').onclick();draw();
+ assert.ok(button(r,'Ab 24.12.2026'));assert.equal(button(r,'Ab 26.12.2026'),undefined);
+ button(r,'Zurück zum aktuellen Einkauf').onclick();draw();
+ assert.ok(shows('Dunkel toasten'));assert.equal(p.listStore,'aldi');
+ assert.equal(button(r,'Leeren rückgängig'),undefined);
 });
 test('Ganz abhaken oder 6 von 10 abhaken geht über getrennte Aktionen',async()=>{
  const p=setup(),r=new E(),d=p.shadowRoot.querySelector('dialog');p.page='list';
@@ -358,8 +373,8 @@ test('Termin und geplante Menge erscheinen auf Artikel und Ahnen unabhängig vom
 
 test('Versionsanzeige übernimmt die vollständige Release-Version aus HA',()=>{
  const p=setup(),badge=new E('span');p.shadowRoot.querySelector=()=>badge;
- p.panel={config:{version:'1.1.5'}};
- assert.equal(badge.textContent,'Alpha 1.1.5');
+ p.panel={config:{version:'1.1.6'}};
+ assert.equal(badge.textContent,'Alpha 1.1.6');
 });
 test('Direktes Update öffnet nur den passenden nativen Dialog, sonst Link',async()=>{
  const p=setup(),calls=[],events=[];let fallback=0;

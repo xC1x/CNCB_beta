@@ -200,6 +200,25 @@ class BackendTest(unittest.TestCase):
   self.assertEqual([x['name'] for x in self.rows()[1]],['Tomaten alt','Spaeter Aldi'])
   with self.assertRaises(db.ValidationError): action(self.p,action='clear_open')
   with self.assertRaises(db.ValidationError): action(self.p,action='undo_clear',batch_id=clear['batch_id'])
+ def test_planned_clear_is_date_scoped_and_reversible(self):
+  for name,store,day in (
+   ('Heute','aldi','2026-12-08'),('Aktuell',None,None),
+   ('Salat','aldi','2026-12-09'),('Brot',None,'2026-12-09'),
+   ('Mehl','dm','2026-12-09'),('Anderer Termin','aldi','2026-12-10'),
+  ):
+   action(self.p,action='add',name=name,store_override=store,buy_from=day)
+  for day in (None, '', '20261209', '2026-02-30','2026-12-08','2026-12-07'):
+   with self.assertRaises(db.ValidationError): action(self.p,action='clear_open',scope='all',planned_for=day)
+  with self.assertRaises(db.ValidationError): action(self.p,action='clear_open',scope='aldi',planned_for='2026-12-09')
+  self.assertEqual(action(self.p,action='clear_open',scope='all',planned_for='2026-12-11')['count'],0)
+  clear=action(self.p,action='clear_open',scope='all',planned_for='2026-12-09')
+  self.assertEqual(clear['count'],3)
+  self.assertEqual([x['name'] for x in self.rows()[1]],['Tomaten alt','Heute','Aktuell','Anderer Termin'])
+  with db.connect(self.p) as d:
+   self.assertEqual(db.get_state(d)['recent_clear']['scope'],'planned:2026-12-09')
+  self.assertEqual(action(self.p,action='clear_open',scope='all',planned_for='2026-12-09')['count'],0)
+  self.assertEqual(action(self.p,action='undo_clear',batch_id=clear['batch_id'])['count'],3)
+  self.assertEqual([x['name'] for x in self.rows()[1]],['Tomaten alt','Heute','Aktuell','Salat','Brot','Mehl','Anderer Termin'])
  def test_bulk_undo_expiry_survives_reload(self):
   action(self.p,action='add',name='Offen',store_override='dm')
   clear=action(self.p,action='clear_open',scope='dm')

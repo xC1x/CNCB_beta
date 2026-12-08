@@ -499,8 +499,19 @@ def change(d, q, *, today=None, reference=None):
   if scope not in ("all","egal",*STORES): raise ValidationError("Bitte einen gültigen Listenfilter auswählen.")
   batch=uuid.uuid4().hex
   cond, args = ("",()) if scope=="all" else (" and store is null",()) if scope=="egal" else (" and store=?",(scope,))
+  cutoff=today or local_today()
+  if "planned_for" in q:
+   day=q["planned_for"]
+   try:
+    if scope!="all" or datetime.date.fromisoformat(day).isoformat()!=day or day<=cutoff: raise ValueError
+   except (ValueError,TypeError):
+    raise ValidationError("Bitte einen zukünftigen Termin auswählen.") from None
+   where,params="buy_from=?",(day,)
+   scope="planned:"+day
+  else:
+   where,params="(buy_from is null or buy_from='' or buy_from<=?)"+cond,(cutoff,*args)
   count=d.execute("""update shopping set clear_batch=? where clear_batch is null and qty_removed_at is null and complete=0
-   and (buy_from is null or buy_from='' or buy_from<=?)"""+cond,(batch,today or local_today(),*args)).rowcount
+   and """+where,(batch,*params)).rowcount
   if not count: return {"ok":True,"count":0,"batch_id":None,"expires_at":None}
   expires=(utcnow()+datetime.timedelta(minutes=10)).isoformat()
   d.execute("insert into alpha_clear_batches(batch_id,scope,expires_at) values(?,?,?)",(batch,scope,expires))

@@ -1,5 +1,9 @@
 # Versionsverlauf
 
+## 1.1.6
+- „Für später“ öffnet eine chronologische Terminübersicht. Tippen auf ein Datum zeigt genau den Einkauf für diesen Termin, unabhängig vom zuletzt gewählten Laden.
+- „Liste leeren“ entfernt nach Bestätigung nur die geplanten Positionen des gewählten Datums und lässt sich rückgängig machen. Ein eigener Knopf führt zum aktuellen Einkauf.
+
 ## 1.1.5
 - Graue Mengen-Badges oben links addieren geplante Stückzahlen je Artikel und Gruppe. Offene Mengen bleiben separat rechts; in „Für später“ bleiben die Termine sichtbar.
 - Im Laden: große Menge unter dem Artikelnamen, Häkchen für alles und kleinerer Knopf für Teilmengen.
