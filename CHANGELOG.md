@@ -1,8 +1,5 @@
 # Versionsverlauf
 
-## 1.1.8
-- Die Kaufhistorie speichert dieselben 25 Kauftage pro Artikel platzsparend als Tageszahlen mit kurzen internen Artikelnummern. Bestehende Daten und Prognosen bleiben erhalten.
-
 ## 1.1.7
 - Abgeschlossene Einkäufe werden pro Artikel zusammengefasst. Maximal 25 Kauftage liefern den durchschnittlichen Abstand und eine robuste Prognose ab fünf Kauftagen.
 - Datenbankgrundlage für Preisverlauf, Kassenbons und Bonpositionen. Noch keine Preis-Eingabemaske, automatische Artikelanlage oder OCR.

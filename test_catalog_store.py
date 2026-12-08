@@ -484,7 +484,7 @@ class BackendTest(unittest.TestCase):
   db.migrate(self.p);db.migrate(self.p)
   with db.connect(self.p) as d:
    self.assertEqual(tuple(d.execute("select purchase_count,quantity_total from purchase_stats").fetchone()),(43,92))
-   saved=[db.datetime.date.fromordinal(r[0]).isoformat() for r in d.execute("select purchase_day from purchase_days order by purchase_day")]
+   saved=[r[0] for r in d.execute("select purchase_day from purchase_days order by purchase_day")]
    self.assertEqual(saved,[r[2] for r in rows[15:40]])
    self.assertEqual(db.get_state(d)['shopping'],[])
    next_day=(first+db.datetime.timedelta(days=7*40)).isoformat()
@@ -501,35 +501,6 @@ class BackendTest(unittest.TestCase):
   self.assertEqual(get()['purchase_count'],1)
   self.assertEqual(get()['purchase_days'],0)
   with self.assertRaises(db.ValidationError): action(self.p,action='purchase_insight',article_id='invalid')
- def seed_text_purchase_days(self,last):
-  days=['2026-01-01','2026-01-08','2026-01-15','2026-01-22',last]
-  with db.connect(self.p) as d:
-   d.execute("delete from shopping where id='historic'")
-   d.execute("insert into purchase_stats values('article:abc','abc','Tomaten',8,12)")
-   d.execute("drop table purchase_days")
-   d.execute("""create table purchase_days(product_key text not null references purchase_stats(product_key)
-    on delete cascade, purchase_day text not null, primary key(product_key,purchase_day))""")
-   d.executemany("insert into purchase_days values('article:abc',?)",[(day,) for day in days])
-  return days
-
- def test_convert_117_text_dates_without_changing_forecast_and_totals(self):
-  days=self.seed_text_purchase_days('2026-01-29')
-  db.migrate(self.p); db.migrate(self.p)
-  insight=action(self.p,action='purchase_insight',article_id='abc')
-  self.assertEqual(insight,{'purchase_count':8,'quantity_total':12,**db.purchase_prediction(days)})
-  with db.connect(self.p) as d:
-   self.assertEqual([x[0] for x in d.execute("select typeof(purchase_day) from purchase_days")],['integer']*5)
-   self.assertIsNone(d.execute("pragma foreign_key_check").fetchone())
-   self.assertIsNone(d.execute("select 1 from sqlite_master where name='purchase_days_legacy'").fetchone())
-
- def test_invalid_legacy_date_rolls_back_migration(self):
-  self.seed_text_purchase_days('not-a-date')
-  with self.assertRaises(db.sqlite3.IntegrityError): db.migrate(self.p)
-  with db.connect(self.p) as d:
-   self.assertEqual(d.execute("select count(*) from purchase_days").fetchone()[0],5)
-   self.assertIsNotNone(d.execute("select 1 from purchase_days where purchase_day='not-a-date'").fetchone())
-   self.assertEqual(d.execute("select count(*) from purchase_day_products").fetchone()[0],0)
-
  def test_prediction_needs_minimum_days_and_resists_an_outlier(self):
   self.assertIsNone(db.purchase_prediction(['2026-01-01','2026-01-01','2026-01-08'])['next_purchase_day'])
   p=db.purchase_prediction(['2026-01-01','2026-01-08','2026-01-15','2026-01-22','2026-02-26'])

@@ -14,11 +14,6 @@ ORDER_SCHEMA = "create table if not exists catalog_display_order (path text prim
 
 # Archive completed purchases separately; receipt and price records are not exposed
 # in panel state and, for now, have no public import or price-editing action.
-PURCHASE_DAYS_SCHEMA = """create table if not exists purchase_days (
- product_id integer not null references purchase_day_products(id) on delete cascade,
- purchase_day integer not null check(typeof(purchase_day)='integer' and purchase_day between 1 and 3652059),
- primary key(product_id,purchase_day)
-) without rowid"""
 HISTORY_SCHEMA = (
  """create table if not exists purchase_stats (
   product_key text primary key,
@@ -27,11 +22,11 @@ HISTORY_SCHEMA = (
   purchase_count integer not null check(purchase_count>=0),
   quantity_total integer not null check(quantity_total>=0)
  )""",
- """create table if not exists purchase_day_products (
-  id integer primary key,
-  product_key text not null unique references purchase_stats(product_key) on delete cascade
+ """create table if not exists purchase_days (
+  product_key text not null references purchase_stats(product_key) on delete cascade,
+  purchase_day text not null,
+  primary key(product_key,purchase_day)
  )""",
- PURCHASE_DAYS_SCHEMA,
  """create table if not exists purchase_receipts (
   id text primary key, fingerprint text not null unique
   check(length(fingerprint)=64 and fingerprint not glob '*[^0-9a-f]*'),
@@ -116,38 +111,8 @@ def migrate(p):
     d.execute(f"alter table {table} add column {column} {definition}")
   d.execute("create index if not exists alpha_clear_lookup on shopping(clear_batch) where clear_batch is not null")
   for statement in HISTORY_SCHEMA: d.execute(statement)
-  migrate_purchase_days(d)
   archive_purchases(d, "trip_current=0")
   archive_old_current_trips(d)
-
-
-def purchase_product_id(d, product):
- d.execute("insert into purchase_day_products(product_key) values(?) on conflict(product_key) do nothing",(product,))
- return d.execute("select id from purchase_day_products where product_key=?",(product,)).fetchone()[0]
-
-
-def migrate_purchase_days(d):
- """Convert 1.1.7 dates exactly inside the caller's migration transaction."""
- columns={r[1] for r in d.execute("pragma table_info(purchase_days)")}
- if columns=={"product_id","purchase_day"}: return
- if columns!={"product_key","purchase_day"}:
-  raise sqlite3.DatabaseError("Unsupported purchase-day schema")
- d.execute("alter table purchase_days rename to purchase_days_legacy")
- d.execute(PURCHASE_DAYS_SCHEMA)
- n=0
- product_ids={}
- for product,raw in d.execute("select product_key,purchase_day from purchase_days_legacy"):
-  try:
-   day=datetime.date.fromisoformat(raw)
-   if day.isoformat()!=raw: raise ValueError
-  except (TypeError,ValueError) as err:
-   raise sqlite3.IntegrityError("Invalid legacy purchase day") from err
-  if product not in product_ids: product_ids[product]=purchase_product_id(d,product)
-  d.execute("insert into purchase_days values(?,?)",(product_ids[product],day.toordinal()))
-  n+=1
- if d.execute("select count(*) from purchase_days").fetchone()[0]!=n:
-  raise sqlite3.IntegrityError("Purchase-day migration count mismatch")
- d.execute("drop table purchase_days_legacy")
 
 
 HISTORY_LIMIT=25
@@ -171,7 +136,7 @@ def archive_purchases(d, condition, args=()):
  """Summarize in the same transaction that removes finalized list positions."""
  eligible="complete=1 and clear_batch is null and qty_removed_at is null and "+condition
  rows=d.execute("select article_id,name,qty,bought_at from shopping where "+eligible,args).fetchall()
- updated={}
+ updated=set()
  for row in rows:
   product="article:"+row["article_id"] if row["article_id"] else "name:"+key(row["name"])
   d.execute("""insert into purchase_stats(product_key,article_id,article_name,purchase_count,quantity_total)
@@ -181,14 +146,12 @@ def archive_purchases(d, condition, args=()):
    (product,row["article_id"],row["name"],row["qty"]))
   day=purchase_day(row["bought_at"])
   if day:
-   if product not in updated: updated[product]=purchase_product_id(d,product)
-   d.execute("insert into purchase_days values(?,?) on conflict(product_id,purchase_day) do nothing",
-             (updated[product],datetime.date.fromisoformat(day).toordinal()))
- for product_id in updated.values():
-  cutoff=d.execute("""select purchase_day from purchase_days
-   where product_id=? order by purchase_day desc limit 1 offset ?""",(product_id,HISTORY_LIMIT-1)).fetchone()
-  if cutoff:
-   d.execute("delete from purchase_days where product_id=? and purchase_day<?",(product_id,cutoff[0]))
+   d.execute("insert or ignore into purchase_days values(?,?)",(product,day))
+   updated.add(product)
+ for product in updated:
+  d.execute("""delete from purchase_days where product_key=? and purchase_day in
+   (select purchase_day from purchase_days where product_key=? order by purchase_day desc limit -1 offset ?)""",
+   (product,product,HISTORY_LIMIT))
  removed=d.execute("delete from shopping where "+eligible,args).rowcount
  if len(rows)!=removed: raise sqlite3.IntegrityError("Purchase archive count mismatch")
  return removed
@@ -222,8 +185,7 @@ def purchase_insight(d, article_id):
  sums=d.execute("select purchase_count,quantity_total from purchase_stats where product_key=?",(product,)).fetchone()
  recent=d.execute("""select qty,bought_at from shopping where article_id=? and complete=1
   and clear_batch is null and qty_removed_at is null""",(article_id,)).fetchall()
- days=[datetime.date.fromordinal(r[0]).isoformat() for r in d.execute("""select purchase_day
-  from purchase_days where product_id=(select id from purchase_day_products where product_key=?)""",(product,))]
+ days=[r[0] for r in d.execute("select purchase_day from purchase_days where product_key=?",(product,))]
  days.extend(day for r in recent if (day:=purchase_day(r["bought_at"])))
  counts,quantity=tuple(sums) if sums else (0,0)
  return {"purchase_count":counts+len(recent),"quantity_total":quantity+sum(r["qty"] for r in recent),

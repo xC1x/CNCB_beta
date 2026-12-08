@@ -44,11 +44,7 @@ pro Artikel (Kaufpositionen und Stückzahl). Käufe, die bereits ausgeblendet
 wurden oder seit mehr als 30 Tagen abgehakt sind, werden beim Laden oder einem
 neuen Einkauf ebenfalls zusammengefasst. Es gibt kein separates Protokoll pro
 Einkauf. Für die Prognose bleiben maximal die letzten 25 unterschiedlichen
-Kauftage je Artikel; mehrere Käufe am selben Tag zählen dafür einmal. Intern werden
-Kauftage als kompakte Tageszahlen gespeichert. Bestehende Kauftage werden beim
-Upgrade automatisch übertragen. Vor einem Downgrade auf 1.1.7 die Datenbank aus
-einer Sicherung vor der Migration wiederherstellen, da ältere Versionen noch das
-vorherige Format erwarten. Ein
+Kauftage je Artikel; mehrere Käufe am selben Tag zählen dafür einmal. Ein
 Altbestand ohne Kaufdatum erhöht nur die Summen. Offene und geplante Positionen
 bleiben unberührt. Die Prognose ist ab fünf Kauftagen verfügbar und verwendet
 den Median der Abstände; der statistische Durchschnitt wird getrennt berechnet.
