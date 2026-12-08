@@ -8,7 +8,8 @@ from urllib.parse import urlsplit
 import aiohttp
 import voluptuous as vol
 from homeassistant.components import panel_custom, websocket_api as ws
-from homeassistant.components.frontend import async_panel_exists
+from homeassistant.components.frontend import async_panel_exists, async_remove_panel
+from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -16,7 +17,10 @@ from .database import SCHEMA, STORES, ValidationError, change, connect, get_stat
 
 DOMAIN = "einkauf_alpha"
 _LOGGER = logging.getLogger(__name__)
-CONFIG_SCHEMA = vol.Schema({vol.Required(DOMAIN): vol.Schema({
+_PANEL = "einkauf-alpha"
+_PANEL_ASSET = "/api/einkauf_alpha/panel.js"
+_SETUP = f"{DOMAIN}_setup"
+CONFIG_SCHEMA = vol.Schema({vol.Optional(DOMAIN): vol.Schema({
     vol.Optional("api_url"): cv.string,
     vol.Optional("api_token"): cv.string,
 })}, extra=vol.ALLOW_EXTRA)
@@ -73,40 +77,81 @@ class RemoteStore:
             return await response.json()
 
 async def async_setup(hass, config):
-    opt=config.get(DOMAIN) or {}
-    url,token=opt.get("api_url"),opt.get("api_token")
-    if bool(url)!=bool(token):
-        _LOGGER.error("Externe Alpha-API benötigt URL und Token")
-        return False
+    """Keep the original YAML path available without requiring it."""
+    if DOMAIN not in config:
+        return True
     try:
-        store=RemoteStore(url,token) if url else LocalStore(Path(hass.config.path(".storage","einkauf_alpha.sqlite")))
-        if not url:
-            await hass.async_add_executor_job(store.initialize)
-            await store.run(hass,None)
-    except (OSError,ValueError,sqlite3.Error):
+        await _activate(hass, config[DOMAIN] or {})
+    except (OSError, ValueError, sqlite3.Error):
         _LOGGER.error("Einkaufsliste Alpha konnte nicht eingerichtet werden")
         return False
-    reference=await hass.async_add_executor_job(
-        read_reference, Path(hass.config.path(".storage","einkauf_alpha_reference.json")))
-    if not async_panel_exists(hass, "einkauf-alpha"):
-        path = "/api/einkauf_alpha/panel.js"
-        await hass.http.async_register_static_paths([
-            StaticPathConfig(path, str(Path(__file__).with_name("panel.js")), False)
-        ])
+    return True
+
+
+async def async_setup_entry(hass, entry):
+    """Enable a new local list from the UI; never ask for credentials."""
+    if DOMAIN in hass.data:
+        _LOGGER.error("Einkaufsliste Alpha ist bereits eingerichtet")
+        return False
+    try:
+        await _activate(hass, {})
+    except (OSError, ValueError, sqlite3.Error) as err:
+        raise ConfigEntryNotReady("Einkaufslisten-Datenbank ist nicht verfügbar") from err
+    return True
+
+
+async def _activate(hass, opt):
+    url, token = opt.get("api_url"), opt.get("api_token")
+    if bool(url) != bool(token):
+        raise ValueError("External storage settings are incomplete")
+    store = RemoteStore(url, token) if url else LocalStore(
+        Path(hass.config.path(".storage", "einkauf_alpha.sqlite"))
+    )
+    if not url:
+        await hass.async_add_executor_job(store.initialize)
+        await store.run(hass, None)
+
+    reference = await hass.async_add_executor_job(
+        read_reference, Path(hass.config.path(".storage", "einkauf_alpha_reference.json"))
+    )
+    flags = hass.data.setdefault(_SETUP, set())
+    if not async_panel_exists(hass, _PANEL):
+        if "static" not in flags:
+            await hass.http.async_register_static_paths([
+                StaticPathConfig(_PANEL_ASSET, str(Path(__file__).with_name("panel.js")), False)
+            ])
+            flags.add("static")
         await panel_custom.async_register_panel(
-            hass, frontend_url_path="einkauf-alpha",
-            webcomponent_name="einkauf-alpha-panel", module_url=path,
+            hass, frontend_url_path=_PANEL,
+            webcomponent_name="einkauf-alpha-panel", module_url=_PANEL_ASSET,
             sidebar_title="Einkaufsliste Alpha", sidebar_icon="mdi:cart-outline",
             require_admin=True,
         )
-    hass.data[DOMAIN]=(store, Lock(), reference)
-    ws.async_register_command(hass, ws_state)
-    ws.async_register_command(hass, ws_change)
+        flags.add("panel")
+    if "websocket" not in flags:
+        ws.async_register_command(hass, ws_state)
+        ws.async_register_command(hass, ws_change)
+        flags.add("websocket")
+    hass.data[DOMAIN] = (store, Lock(), reference)
+
+
+async def async_unload_entry(hass, entry):
+    """Hide the sidebar on unload; local data is deliberately retained."""
+    flags = hass.data.get(_SETUP, set())
+    if "panel" in flags:
+        async_remove_panel(hass, _PANEL, warn_if_unknown=False)
+        flags.discard("panel")
+    hass.data.pop(DOMAIN, None)
     return True
 
+
 async def _run(hass,connection,msg,action):
+    runtime = hass.data.get(DOMAIN)
+    if runtime is None:
+        connection.send_error(msg["id"], "unavailable", "Die Einkaufsliste ist nicht eingerichtet.")
+        return
     try:
-        store, lock, reference=hass.data[DOMAIN]
+        store, lock, reference=runtime
         async with lock: result=await store.run(hass,action)
         if action is None and reference is not None and msg.get("include_reference", True): result={**result,"reference":reference}
     except ValidationError as error:

@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Einkaufsliste Alpha einrichten",
+        "description": "Die Liste bleibt lokal auf deinem Home Assistant. Öffne anschließend „Einkaufsliste Alpha“ in der Seitenleiste."
+      }
+    },
+    "abort": {
+      "already_configured": "Die Einkaufsliste Alpha ist auf dieser Instanz bereits eingerichtet."
+    }
+  }
+}
