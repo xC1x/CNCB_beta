@@ -86,6 +86,7 @@ class TestUISetup(unittest.IsolatedAsyncioTestCase):
                 async_add_executor_job=job, http=SimpleNamespace(async_register_static_paths=routes))
             fake = {
                 "DOMAIN": DOMAIN, "_SETUP": STORE, "_PANEL": "einkauf-alpha", "_PANEL_ASSET": "/api/einkauf_alpha/panel.js",
+                "_PANEL_VERSION": "1.1.0-alpha.6",
                 "__file__": str(COMPONENT / "__init__.py"), "Path": Path, "sqlite3": sqlite3, "Lock": asyncio.Lock,
                 "ConfigEntryNotReady": RuntimeError, "_LOGGER": SimpleNamespace(error=lambda *_: None),
                 "panel_custom": SimpleNamespace(async_register_panel=panel), "StaticPathConfig": lambda *p: p,
@@ -101,6 +102,7 @@ class TestUISetup(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(db_path.exists())
             self.assertTrue(await env["async_setup_entry"](hass, object()))
             self.assertTrue(state["panels"]["einkauf-alpha"]["require_admin"])
+            self.assertTrue(state["panels"]["einkauf-alpha"]["module_url"].endswith("?v=1.1.0-alpha.6"))
             self.assertEqual(len(state["routes"]), 1)
             self.assertEqual(state["commands"], ["state", "change"])
             local = hass.data[DOMAIN][0]

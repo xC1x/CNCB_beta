@@ -1,12 +1,16 @@
 from importlib.util import spec_from_file_location,module_from_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import ast,sys
+import ast,json,sys
 root=Path(sys.argv[1])
 d=root/'custom_components'/'einkauf_alpha'
 spec=spec_from_file_location('alpha_db',d/'database.py')
 db=module_from_spec(spec); spec.loader.exec_module(db)
 tree=ast.parse((d/'__init__.py').read_text(encoding='utf-8'))
+version=json.loads((d/'manifest.json').read_text(encoding='utf-8'))['version']
+panel_version=next(n.value.value for n in tree.body if isinstance(n,ast.Assign) and getattr(n.targets[0],'id',None)=='_PANEL_VERSION')
+assert version==panel_version
+assert 'Alpha.'+version.rsplit('.',1)[1]+' · separate Liste' in (d/'panel.js').read_text(encoding='utf-8')
 cls=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=='LocalStore')
 scope={name:getattr(db,name) for name in ('SCHEMA','connect','migrate','change','get_state')}
 exec(compile(ast.Module(body=[cls],type_ignores=[]),'local-store','exec'),scope)

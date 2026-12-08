@@ -1,5 +1,9 @@
 # Versionsverlauf
 
+## 1.1.0-alpha.6
+- Termin- und Mengen-Badges auf Artikel- und Gruppenkacheln, auch bei ausschließlich geplanten Einkäufen und bei anderem Laden als dem Standard. Gepunktete Menge kennzeichnet ausschließlich geplante Positionen.
+- Panel-Version im Kopf sichtbar; eine neue Version lädt eine frische Browser-Ressource.
+
 ## 1.1.0-alpha.5
 - Deutliche Warnung und Bestätigung vor dem Löschen von Artikeln und leeren Gruppen.
 - Dezenter Update-Link zum offiziellen Marketplace-Eintrag der Integration.

@@ -19,6 +19,7 @@ DOMAIN = "einkauf_alpha"
 _LOGGER = logging.getLogger(__name__)
 _PANEL = "einkauf-alpha"
 _PANEL_ASSET = "/api/einkauf_alpha/panel.js"
+_PANEL_VERSION = "1.1.0-alpha.6"
 _SETUP = f"{DOMAIN}_setup"
 CONFIG_SCHEMA = vol.Schema({vol.Optional(DOMAIN): vol.Schema({
     vol.Optional("api_url"): cv.string,
@@ -124,7 +125,7 @@ async def _activate(hass, opt):
             flags.add("static")
         await panel_custom.async_register_panel(
             hass, frontend_url_path=_PANEL,
-            webcomponent_name="einkauf-alpha-panel", module_url=_PANEL_ASSET,
+            webcomponent_name="einkauf-alpha-panel", module_url=f"{_PANEL_ASSET}?v={_PANEL_VERSION}",
             sidebar_title="Einkaufsliste Alpha", sidebar_icon="mdi:cart-outline",
             require_admin=True,
         )

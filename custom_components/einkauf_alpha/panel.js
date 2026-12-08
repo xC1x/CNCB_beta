@@ -131,6 +131,7 @@ const ALPHA_EXTRA_CSS=`
 .alpha-update:hover,.alpha-update:focus-visible{border-color:currentColor;text-decoration:underline}
 .alpha5 .badge,.alpha5 .shop-badge,.alpha5 .ep-live-card #menge span{background:var(--alpha-badge,#ffb454);color:var(--alpha-badge-text,#2d1b05)}
 .alpha5 .ep-live-card #menge{top:3px;bottom:auto;right:4px}
+.alpha5 .ep-live-card #menge.planned-count span{outline:1px dashed currentColor;outline-offset:-2px}
 .alpha5 .ep-live-card .later-tag{position:absolute;top:3px;left:4px;pointer-events:none;z-index:2}
 .shop-badge{display:inline-flex;align-items:center;justify-content:center;min-height:17px;padding:1px 5px;border-radius:20px;font-size:11px;line-height:1.1;font-weight:650;white-space:nowrap}
 .ep-live-card .later-tag ha-icon{--mdc-icon-size:13px;width:13px;height:13px}
@@ -246,7 +247,7 @@ class EinkaufAlphaPanel extends HTMLElement {
   btn(txt,fn,cls){let b=this.el('button',txt);b.type='button';b.onclick=fn;if(cls)b.className=cls;return b;}
   styles(){return ':host{display:block;color:var(--primary-text-color);font:inherit}main{max-width:1180px;margin:auto;padding:16px 14px 28px}header{display:flex;align-items:center;gap:12px;flex-wrap:wrap}h1{font-size:clamp(20px,4vw,27px);margin:0}nav,.toolbar,.crumbs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}.badge{background:#ffdfb4;color:#462708;padding:4px 9px;border-radius:20px;font-size:12px}button,input,select{font:inherit;color:inherit}button{border:1px solid var(--divider-color,#707070);border-radius:16px;min-height:44px;background:var(--ha-card-background,var(--card-background-color,#fff));padding:6px 10px;cursor:pointer}button.active{background:var(--primary-color,#0c6998);color:var(--text-primary-color,#fff);border-color:transparent}button:disabled{opacity:.55;cursor:default}input,select{box-sizing:border-box;min-height:44px;border:1px solid var(--divider-color,#777);background:var(--ha-card-background,var(--card-background-color,#fff));border-radius:12px;padding:8px 10px;max-width:100%}.columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,25%);gap:10px;align-items:start}.columns>*{min-width:0}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(93px,1fr));gap:5px}.tile{position:relative;display:flex;justify-content:center;align-items:center;gap:4px;flex-direction:column;min-width:0;height:62px;min-height:62px;padding:3px 4px;overflow-wrap:anywhere;line-height:1.04;font-size:12px;border-radius:14px;background:var(--ha-card-background,var(--card-background-color,#fff));text-align:center}.layout-gap{height:0}.layout-divider{grid-column:1/-1;width:100%;margin:1px 0;border:0;border-top:1px solid var(--divider-color,#aaa)}.tile:not(.active){border-radius:12px;padding:6px 4px 3px;gap:1px;font-size:clamp(10px,2.8vw,13px)}.tile .ref-icon{width:24px;height:24px;object-fit:contain;flex:none}.tile .ref-emoji{font-size:16px;line-height:24px}.tile .ref-combo{display:flex;align-items:center;gap:2px}.tile .ref-combo span{font-size:10px}.tile:not(.active)>span:last-of-type{overflow-wrap:anywhere;line-height:1.12;font-weight:500}.tile ha-icon{--mdc-icon-size:24px;flex:none}.tile span{display:block;max-width:100%}.tile.picked{outline:2px solid var(--primary-color,#1680aa);outline-offset:-2px}.tile.on:not(.picked){background:color-mix(in srgb,var(--primary-color,#1680aa) 14%,var(--ha-card-background,var(--card-background-color,#fff)))}.count{position:absolute;right:4px;bottom:3px;border-radius:999px;background:var(--primary-color,#1680aa);color:white;min-width:15px;padding:1px 2px;font-size:10px}.stores{display:grid;gap:5px}.stores .tile{width:100%}.side{position:sticky;top:8px}.side .primary{width:100%;margin:6px 0}.row{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--divider-color,#aaa);padding:8px 0}.meta{display:block;font-size:12px;color:var(--secondary-text-color,#777);overflow-wrap:anywhere}.done strong{text-decoration:line-through}dialog{border:1px solid var(--divider-color,#aaa);border-radius:18px;background:var(--card-background-color,#fff);color:inherit;width:min(460px,90vw);box-sizing:border-box}dialog::backdrop{background:#0007}label{display:grid;gap:5px;margin:9px 0}dialog{max-height:90vh;overflow:auto}.clear-list{margin-top:8px;min-height:34px}.qty-wrap{display:grid;grid-template-columns:clamp(20px,23%,33px) minmax(0,1fr) clamp(20px,23%,33px);gap:2px;align-items:stretch;min-width:0}.qty-wrap>.tile{width:100%;border-radius:8px}.qty-wrap>button:not(.tile){padding:0;font-weight:650;font-size:17px;border-radius:8px}dialog.wide-editor{width:min(720px,94vw)}.editor-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(88px,24%);gap:14px;align-items:start}.editor-columns>div,.editor-columns>aside{min-width:0}.editor-columns h3,.icon-picker h3{margin:8px 0;font-size:13px}.editor-columns .stores .tile{min-height:44px;height:44px}.editor-columns .icon-grid{max-height:166px;grid-template-columns:repeat(auto-fit,minmax(55px,1fr))}@media(max-width:500px){.editor-columns{gap:7px}}.icon-picker{margin:8px 0}.icon-picker summary{cursor:pointer}.icon-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;max-height:225px;overflow:auto;margin-top:8px}.icon-picker input{width:100%;margin-top:8px}.icon-chosen{display:flex;align-items:center;gap:6px;min-height:24px}.icon-chosen .ref-icon{width:22px;height:22px}form footer{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}#err{color:var(--error-color,#b00020)}h2{font-size:16px;margin:5px 0 8px}input[type=search]{width:100%}.small{font-size:12px;padding:4px 8px}.side p{margin:8px 0}.group-name{font-weight:600}.selected{overflow-wrap:anywhere}@media(min-width:650px){.grid{grid-template-columns:repeat(5,minmax(0,1fr))}.tile:not(.active){border-radius:22px;background:#222529;color:#f1eee8}.tile.on:not(.picked):not(.active){background:color-mix(in srgb,var(--primary-color,#1680aa) 28%,#222529)}}@media(max-width:500px){main{padding:10px 8px 20px}.columns{grid-template-columns:minmax(0,1fr) minmax(84px,24%);gap:7px}.grid{grid-template-columns:repeat(3,minmax(0,1fr))}.tile{font-size:11px}.side button:not(.tile){padding-inline:3px;font-size:11px}}';}
   render(){
-    this.shadowRoot.innerHTML='<style>'+this.styles()+LIVE_CARD_CSS+ALPHA_EXTRA_CSS+'</style><main class="alpha5"><header><h1>Einkaufsliste 1.1</h1><span class="badge">Alpha · separate Liste</span><a class="alpha-update" href="'+ALPHA_MARKETPLACE+'" title="Einkaufsliste im Home-Assistant-Marketplace öffnen">Update</a></header><nav></nav><div id="err" role="status"></div><section></section><dialog></dialog></main>';this.draw();
+    this.shadowRoot.innerHTML='<style>'+this.styles()+LIVE_CARD_CSS+ALPHA_EXTRA_CSS+'</style><main class="alpha5"><header><h1>Einkaufsliste 1.1</h1><span class="badge">Alpha.6 · separate Liste</span><a class="alpha-update" href="'+ALPHA_MARKETPLACE+'" title="Einkaufsliste im Home-Assistant-Marketplace öffnen">Update</a></header><nav></nav><div id="err" role="status"></div><section></section><dialog></dialog></main>';this.draw();
   }
   norm(v){return (v||'').normalize('NFC').trim().toLocaleLowerCase('de');}
   meta(a){return this.reference.articles[a.name]||this.reference.articles[this.norm(a.name)]||{};}
@@ -293,7 +294,11 @@ class EinkaufAlphaPanel extends HTMLElement {
     if(opts.onHold)this.bindHold(b,fn,opts.onHold);
     n.append(b);grid.append(label,n);
     if(opts.article){for(const [id,control] of [['links',opts.minus],['rechts',opts.plus]]){const side=this.el('div');side.id=id;side.append(control);grid.append(side);}}
-    if(opts.count){const count=this.el('div');count.id='menge';count.append(this.el('span',opts.count));grid.append(count);}
+    if(opts.count){
+      const count=this.el('div');count.id='menge';count.className=opts.plannedOnly?'planned-count':'';
+      count.title=(opts.plannedOnly?'Für später eingeplant: ':'Noch offen: ')+opts.count;
+      count.setAttribute('aria-label',count.title);count.append(this.el('span',opts.count));grid.append(count);
+    }
     if(opts.later){
       const late=this.el('span');late.className='later-tag shop-badge';
       late.title='Einkaufen ab '+opts.later;late.setAttribute('aria-label',late.title);
@@ -409,11 +414,22 @@ class EinkaufAlphaPanel extends HTMLElement {
     movable.sort((a,b)=>(ranks.get(this.orderId(a))??Infinity)-(ranks.get(this.orderId(b))??Infinity));
     let n=0;return ordered.map(a=>this.orderId(a)?movable[n++]:a);
   }
-  groupQuantity(path){
-    const members=new Set(this.state.catalog.filter(a=>{const p=this.articlePath(a);return path.every((v,i)=>p[i]===v);}).map(a=>a.id));
-    const date=this.today();
-    return this.state.shopping.reduce((n,x)=>n+(!x.complete&&members.has(x.article_id)&&(!x.buy_from||x.buy_from<=date)?Number(x.qty)||0:0),0);
+  shoppingBadges(ids, date=this.today()){
+    let count=0, later=null, planned=0;
+    for(const x of this.state.shopping){
+      if(x.complete||!ids.has(x.article_id))continue;
+      if(x.buy_from&&x.buy_from>date){
+        if(!later||x.buy_from<later)later=x.buy_from;
+        planned+=Number(x.qty)||0;
+      }else count+=Number(x.qty)||0;
+    }
+    return {count, later, planned};
   }
+  groupBadges(path,date){
+    const members=new Set(this.state.catalog.filter(a=>{const p=this.articlePath(a);return path.every((v,i)=>p[i]===v);}).map(a=>a.id));
+    return this.shoppingBadges(members,date);
+  }
+  groupQuantity(path){return this.groupBadges(path).count;}
   orderId(a){return a.group?'g:'+a.key:a.id?'a:'+a.id:null;}
   catalog(out){
     const editing=this.page==='edit';
@@ -438,7 +454,10 @@ class EinkaufAlphaPanel extends HTMLElement {
           continue;
         }
         slot++;
-        if(a.group){const path=[...this.path,a.key];grid.append(this.liveTile(a.name,this.iconForGroup(path),()=>{this.path=path;this.draw();},{count:editing?0:this.groupQuantity(path)}));continue;}
+        if(a.group){
+          const path=[...this.path,a.key], badges=editing?{}:this.groupBadges(path);
+          grid.append(this.liveTile(a.name,this.iconForGroup(path),()=>{this.path=path;this.draw();},{...badges,count:badges.count||badges.planned,plannedOnly:!badges.count&&!!badges.planned}));continue;
+        }
 
         const icon=this.articleIcon(a);
         const selected=this.selected===a.id;
@@ -449,8 +468,8 @@ class EinkaufAlphaPanel extends HTMLElement {
         const store=selected&&this.override!==undefined?this.override:a.default_store||null;
         const date=this.today();const n=this.state.shopping.reduce((all,x)=>all+(!x.complete&&x.article_id===a.id&&(x.store||null)===store&&(!x.buy_from||x.buy_from<=date)?x.qty:0),0);
         minus.disabled=this.busy||!n;plus.disabled=this.busy;
-        const later=this.state.shopping.filter(x=>!x.complete&&x.article_id===a.id&&(x.store||null)===store&&x.buy_from>date).map(x=>x.buy_from).sort()[0];
-        grid.append(this.liveTile(a.name,icon,()=>this.qty(a,1),{article:true,selected,count:n,minus,plus,later,onHold:()=>this.qty(a,0)}));
+        const {count,later,planned}=this.shoppingBadges(new Set([a.id]),date);
+        grid.append(this.liveTile(a.name,icon,()=>this.qty(a,1),{article:true,selected,count:count||planned,plannedOnly:!count&&!!planned,minus,plus,later,onHold:()=>this.qty(a,0)}));
       }
       if(!ordered.length)grid.append(this.el('p','Keine Artikel gefunden.'));
     };

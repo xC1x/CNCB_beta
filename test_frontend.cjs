@@ -318,3 +318,20 @@ test('Update in der Kopfzeile ist ein Link zum nativen Repo, kein Auto-Install',
  assert.match(p.shadowRoot.innerHTML,/href="\/marketplace\/repository\?owner=xC1x&repository=CNCB_beta&category=integration"/);
  assert.deepEqual(p.logs,[]);
 });
+
+test('Termin und geplante Menge erscheinen auf Artikel und Ahnen unabhängig vom Standardladen',()=>{
+ const p=setup(),r=new E();p.today=()=>'2026-12-08';
+ p.state.shopping=[
+  {article_id:'t',qty:4,store:'lidl',buy_from:'2026-12-26'},
+  {article_id:'t',qty:1,store:'aldi',buy_from:'2026-12-23'},
+  {article_id:'t',qty:9,store:'lidl',buy_from:'2026-12-09',complete:true}
+ ];
+ p.catalog(r);
+ assert.ok(list(r).some(x=>x.className==='later-tag shop-badge'&&x.textContent==='23.12.'));
+ assert.ok(list(r).some(x=>x.id==='menge'&&x.className==='planned-count'&&x.children[0].textContent===5));
+ button(r,'Backwaren').onclick();r.replaceChildren();p.catalog(r);
+ assert.ok(list(r).some(x=>x.id==='menge'&&x.className==='planned-count'&&x.children[0].textContent===5));
+ p.state.shopping.push({article_id:'t',qty:3,store:'lidl'});r.replaceChildren();p.catalog(r);
+ assert.ok(list(r).some(x=>x.id==='menge'&&x.className===''&&x.children[0].textContent===3));
+ assert.equal(button(r,'Toast: eine Einheit weniger').disabled,true);
+});
