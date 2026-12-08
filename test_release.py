@@ -10,7 +10,7 @@ tree=ast.parse((d/'__init__.py').read_text(encoding='utf-8'))
 version=json.loads((d/'manifest.json').read_text(encoding='utf-8'))['version']
 panel_version=next(n.value.value for n in tree.body if isinstance(n,ast.Assign) and getattr(n.targets[0],'id',None)=='_PANEL_VERSION')
 assert version==panel_version
-assert 'Alpha.'+version.rsplit('.',1)[1]+' · separate Liste' in (d/'panel.js').read_text(encoding='utf-8')
+assert 'config={"version": _PANEL_VERSION}' in (d/'__init__.py').read_text(encoding='utf-8')
 cls=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=='LocalStore')
 scope={name:getattr(db,name) for name in ('SCHEMA','connect','migrate','change','get_state')}
 exec(compile(ast.Module(body=[cls],type_ignores=[]),'local-store','exec'),scope)

@@ -11,7 +11,7 @@ class E {
 }
 const env={HTMLElement:class {constructor(){this.isConnected=false;}attachShadow(){const el=new E();this.shadowRoot=el;const d=new E('dialog');el.querySelector=(s)=>s==='dialog'?d:null;}},
  document:{createElement:t=>new E(t)},customElements:{get:()=>false,define:(_n,c)=>env.Panel=c},
- Map,Set,Intl,Date,clearTimeout,setTimeout};
+ Map,Set,Intl,Date,clearTimeout,setTimeout,CustomEvent:class {constructor(type,options){this.type=type;Object.assign(this,options);}}};
 vm.createContext(env);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'custom_components','einkauf_alpha','panel.js'),'utf8'),env);
 const list=(p)=>[p,...p.children.flatMap(list)];
@@ -334,4 +334,25 @@ test('Termin und geplante Menge erscheinen auf Artikel und Ahnen unabhängig vom
  p.state.shopping.push({article_id:'t',qty:3,store:'lidl'});r.replaceChildren();p.catalog(r);
  assert.ok(list(r).some(x=>x.id==='menge'&&x.className===''&&x.children[0].textContent===3));
  assert.equal(button(r,'Toast: eine Einheit weniger').disabled,true);
+});
+
+test('Versionsanzeige übernimmt die vollständige Release-Version aus HA',()=>{
+ const p=setup(),badge=new E('span');p.shadowRoot.querySelector=()=>badge;
+ p.panel={config:{version:'1.1.0-alpha.7'}};
+ assert.equal(badge.textContent,'1.1.0-alpha.7');
+});
+test('Direktes Update öffnet nur den passenden nativen Dialog, sonst Link',async()=>{
+ const p=setup(),calls=[],events=[];let fallback=0;
+ p.dispatchEvent=e=>events.push(e);p._hass={states:{'update.cncb':{state:'on'}},callWS:async req=>{
+  calls.push(req);
+  return req.type.endsWith('/list')?[{id:'other',full_name:'xC1x/other',category:'integration',installed:true},{id:'cncb',full_name:'xC1x/CNCB_beta',category:'integration',installed:true}]:{update_entity_id:'update.cncb',pending_upgrade:true};
+ }};
+ const open=()=>p.openUpdate(()=>fallback++);
+ await open();
+ assert.deepEqual(calls.map(x=>x.type),['marketplace/repositories/list','marketplace/repository/info']);
+ assert.equal(calls[1].repository_id,'cncb');
+ assert.equal(events[0].type,'hass-more-info');assert.equal(events[0].detail.entityId,'update.cncb');assert.equal(fallback,0);
+ p._hass.states={};await open();assert.equal(fallback,1);assert.equal(events.length,1);
+ p._hass.callWS=async()=>{throw new Error('not available');};
+ await open();assert.equal(fallback,2);
 });

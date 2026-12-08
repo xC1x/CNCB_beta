@@ -1,5 +1,9 @@
 # Versionsverlauf
 
+## 1.1.0-alpha.7
+- Der Update-Knopf öffnet bei verfügbarer Update-Entität den nativen HA-Dialog direkt. Sonst führt er zum Marketplace-Eintrag. Installation nur nach eigener Bestätigung.
+- Die Einkaufsliste zeigt die vollständige Versionsnummer, identisch mit Manifest, Marketplace-Release und GitHub-Tag.
+
 ## 1.1.0-alpha.6
 - Termin- und Mengen-Badges auf Artikel- und Gruppenkacheln, auch bei ausschließlich geplanten Einkäufen und bei anderem Laden als dem Standard. Gepunktete Menge kennzeichnet ausschließlich geplante Positionen.
 - Panel-Version im Kopf sichtbar; eine neue Version lädt eine frische Browser-Ressource.

@@ -164,6 +164,11 @@ class EinkaufAlphaPanel extends HTMLElement {
     this.busy=false; this.query=''; this.holding=new Map(); this.selected=null;
     this.override=undefined; this.listStore=undefined; this.showLater=false; this.reference={articles:{},groups:{},style:{},layout:[]};
   }
+  set panel(value){this._panel=value;this.syncVersion();}
+  syncVersion(){
+    const label=this.shadowRoot.querySelector('.alpha-version'), v=this._panel?.config?.version;
+    if(label)label.textContent=typeof v==='string'&&v?v:'Alpha';
+  }
   set hass(v) { this._hass=v; if(this.isConnected && !this.initial && v) this.start(); }
   connectedCallback(){
     if(!this.initial){this.render();if(this._hass)this.start();}
@@ -247,7 +252,34 @@ class EinkaufAlphaPanel extends HTMLElement {
   btn(txt,fn,cls){let b=this.el('button',txt);b.type='button';b.onclick=fn;if(cls)b.className=cls;return b;}
   styles(){return ':host{display:block;color:var(--primary-text-color);font:inherit}main{max-width:1180px;margin:auto;padding:16px 14px 28px}header{display:flex;align-items:center;gap:12px;flex-wrap:wrap}h1{font-size:clamp(20px,4vw,27px);margin:0}nav,.toolbar,.crumbs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}.badge{background:#ffdfb4;color:#462708;padding:4px 9px;border-radius:20px;font-size:12px}button,input,select{font:inherit;color:inherit}button{border:1px solid var(--divider-color,#707070);border-radius:16px;min-height:44px;background:var(--ha-card-background,var(--card-background-color,#fff));padding:6px 10px;cursor:pointer}button.active{background:var(--primary-color,#0c6998);color:var(--text-primary-color,#fff);border-color:transparent}button:disabled{opacity:.55;cursor:default}input,select{box-sizing:border-box;min-height:44px;border:1px solid var(--divider-color,#777);background:var(--ha-card-background,var(--card-background-color,#fff));border-radius:12px;padding:8px 10px;max-width:100%}.columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,25%);gap:10px;align-items:start}.columns>*{min-width:0}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(93px,1fr));gap:5px}.tile{position:relative;display:flex;justify-content:center;align-items:center;gap:4px;flex-direction:column;min-width:0;height:62px;min-height:62px;padding:3px 4px;overflow-wrap:anywhere;line-height:1.04;font-size:12px;border-radius:14px;background:var(--ha-card-background,var(--card-background-color,#fff));text-align:center}.layout-gap{height:0}.layout-divider{grid-column:1/-1;width:100%;margin:1px 0;border:0;border-top:1px solid var(--divider-color,#aaa)}.tile:not(.active){border-radius:12px;padding:6px 4px 3px;gap:1px;font-size:clamp(10px,2.8vw,13px)}.tile .ref-icon{width:24px;height:24px;object-fit:contain;flex:none}.tile .ref-emoji{font-size:16px;line-height:24px}.tile .ref-combo{display:flex;align-items:center;gap:2px}.tile .ref-combo span{font-size:10px}.tile:not(.active)>span:last-of-type{overflow-wrap:anywhere;line-height:1.12;font-weight:500}.tile ha-icon{--mdc-icon-size:24px;flex:none}.tile span{display:block;max-width:100%}.tile.picked{outline:2px solid var(--primary-color,#1680aa);outline-offset:-2px}.tile.on:not(.picked){background:color-mix(in srgb,var(--primary-color,#1680aa) 14%,var(--ha-card-background,var(--card-background-color,#fff)))}.count{position:absolute;right:4px;bottom:3px;border-radius:999px;background:var(--primary-color,#1680aa);color:white;min-width:15px;padding:1px 2px;font-size:10px}.stores{display:grid;gap:5px}.stores .tile{width:100%}.side{position:sticky;top:8px}.side .primary{width:100%;margin:6px 0}.row{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--divider-color,#aaa);padding:8px 0}.meta{display:block;font-size:12px;color:var(--secondary-text-color,#777);overflow-wrap:anywhere}.done strong{text-decoration:line-through}dialog{border:1px solid var(--divider-color,#aaa);border-radius:18px;background:var(--card-background-color,#fff);color:inherit;width:min(460px,90vw);box-sizing:border-box}dialog::backdrop{background:#0007}label{display:grid;gap:5px;margin:9px 0}dialog{max-height:90vh;overflow:auto}.clear-list{margin-top:8px;min-height:34px}.qty-wrap{display:grid;grid-template-columns:clamp(20px,23%,33px) minmax(0,1fr) clamp(20px,23%,33px);gap:2px;align-items:stretch;min-width:0}.qty-wrap>.tile{width:100%;border-radius:8px}.qty-wrap>button:not(.tile){padding:0;font-weight:650;font-size:17px;border-radius:8px}dialog.wide-editor{width:min(720px,94vw)}.editor-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(88px,24%);gap:14px;align-items:start}.editor-columns>div,.editor-columns>aside{min-width:0}.editor-columns h3,.icon-picker h3{margin:8px 0;font-size:13px}.editor-columns .stores .tile{min-height:44px;height:44px}.editor-columns .icon-grid{max-height:166px;grid-template-columns:repeat(auto-fit,minmax(55px,1fr))}@media(max-width:500px){.editor-columns{gap:7px}}.icon-picker{margin:8px 0}.icon-picker summary{cursor:pointer}.icon-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;max-height:225px;overflow:auto;margin-top:8px}.icon-picker input{width:100%;margin-top:8px}.icon-chosen{display:flex;align-items:center;gap:6px;min-height:24px}.icon-chosen .ref-icon{width:22px;height:22px}form footer{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}#err{color:var(--error-color,#b00020)}h2{font-size:16px;margin:5px 0 8px}input[type=search]{width:100%}.small{font-size:12px;padding:4px 8px}.side p{margin:8px 0}.group-name{font-weight:600}.selected{overflow-wrap:anywhere}@media(min-width:650px){.grid{grid-template-columns:repeat(5,minmax(0,1fr))}.tile:not(.active){border-radius:22px;background:#222529;color:#f1eee8}.tile.on:not(.picked):not(.active){background:color-mix(in srgb,var(--primary-color,#1680aa) 28%,#222529)}}@media(max-width:500px){main{padding:10px 8px 20px}.columns{grid-template-columns:minmax(0,1fr) minmax(84px,24%);gap:7px}.grid{grid-template-columns:repeat(3,minmax(0,1fr))}.tile{font-size:11px}.side button:not(.tile){padding-inline:3px;font-size:11px}}';}
   render(){
-    this.shadowRoot.innerHTML='<style>'+this.styles()+LIVE_CARD_CSS+ALPHA_EXTRA_CSS+'</style><main class="alpha5"><header><h1>Einkaufsliste 1.1</h1><span class="badge">Alpha.6 · separate Liste</span><a class="alpha-update" href="'+ALPHA_MARKETPLACE+'" title="Einkaufsliste im Home-Assistant-Marketplace öffnen">Update</a></header><nav></nav><div id="err" role="status"></div><section></section><dialog></dialog></main>';this.draw();
+    this.shadowRoot.innerHTML='<style>'+this.styles()+LIVE_CARD_CSS+ALPHA_EXTRA_CSS+'</style><main class="alpha5"><header><h1>Einkaufsliste 1.1</h1><span class="badge alpha-version">Alpha</span><a class="alpha-update" href="'+ALPHA_MARKETPLACE+'" title="Einkaufsliste im Home-Assistant-Marketplace öffnen">Update</a></header><nav></nav><div id="err" role="status"></div><section></section><dialog></dialog></main>';
+    this.syncVersion();
+    const update=this.shadowRoot.querySelector('.alpha-update');
+    if(update)update.onclick=e=>{
+      if(e.button||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+      e.preventDefault();
+      if(this.openingUpdate)return;
+      this.openingUpdate=true;
+      void this.openUpdate(()=>location.assign(ALPHA_MARKETPLACE)).finally(()=>{this.openingUpdate=false;});
+    };
+    this.draw();
+  }
+  async openUpdate(fallback){
+    try{
+      const hass=this._hass;
+      const list=await hass.callWS({type:'marketplace/repositories/list'});
+      const repo=list.find(r=>r.full_name?.toLowerCase()==='xc1x/cncb_beta'&&r.category==='integration'&&r.installed);
+      if(repo){
+        const info=await hass.callWS({type:'marketplace/repository/info',repository_id:repo.id});
+        const eid=info?.update_entity_id;
+        const state=/^update\.[a-z0-9_]+$/.test(eid||'')?this._hass.states?.[eid]:null;
+        if(state&&(state.state==='on'||(info.pending_upgrade&&state.state==='off'))){
+          this.dispatchEvent(new CustomEvent('hass-more-info',{detail:{entityId:eid},bubbles:true,composed:true}));
+          return;
+        }
+      }
+    }catch{ /* Older or unconfigured Marketplace: retain its normal route. */ }
+    fallback();
   }
   norm(v){return (v||'').normalize('NFC').trim().toLocaleLowerCase('de');}
   meta(a){return this.reference.articles[a.name]||this.reference.articles[this.norm(a.name)]||{};}
