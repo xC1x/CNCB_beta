@@ -1,6 +1,6 @@
 # Versionsverlauf
 
-## 1.1.8
+## Vorgemerkt (noch ohne Version)
 - Die Kaufhistorie speichert dieselben 25 Kauftage pro Artikel platzsparend als Tageszahlen mit kurzen internen Artikelnummern. Bestehende Daten und Prognosen bleiben erhalten.
 
 ## 1.1.7
