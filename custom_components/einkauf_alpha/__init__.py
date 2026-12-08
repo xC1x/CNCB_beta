@@ -1,0 +1,150 @@
+"""Separate, administrator-only shopping alpha."""
+from asyncio import Lock
+from pathlib import Path
+import json
+import logging
+import sqlite3
+from urllib.parse import urlsplit
+import aiohttp
+import voluptuous as vol
+from homeassistant.components import panel_custom, websocket_api as ws
+from homeassistant.components.frontend import async_panel_exists
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from .database import SCHEMA, STORES, ValidationError, change, connect, get_state, migrate
+
+DOMAIN = "einkauf_alpha"
+_LOGGER = logging.getLogger(__name__)
+CONFIG_SCHEMA = vol.Schema({vol.Required(DOMAIN): vol.Schema({
+    vol.Optional("api_url"): cv.string,
+    vol.Optional("api_token"): cv.string,
+})}, extra=vol.ALLOW_EXTRA)
+
+def read_reference(path):
+    """Read the prebuilt internal presentation data, never a public asset."""
+    try:
+        with path.open("rb") as f: content=f.read(2*1024*1024+1)
+        if len(content)>2*1024*1024: raise ValueError("Alpha reference exceeds size limit")
+        data=json.loads(content.decode("utf-8-sig"))
+        if not isinstance(data,dict) or any(type(data.get(k)) is not t for k,t in (
+            ("articles",dict),("groups",dict),("layout",list),("style",dict)
+        )): raise ValueError("Invalid Alpha reference")
+        return {k:data[k] for k in ("articles","groups","layout","style")}
+    except FileNotFoundError:
+        return None
+    except (ValueError,OSError,RecursionError):
+        _LOGGER.warning("Optionale Alpha-Katalogvorlage konnte nicht geladen werden")
+        return None
+
+class LocalStore:
+    def __init__(self, path): self.path = path
+    def initialize(self):
+        if not self.path.exists():
+            with connect(self.path) as db:
+                db.executescript(SCHEMA)
+        if not self.path.is_file(): raise OSError("Alpha database is unavailable")
+        migrate(self.path)
+    def _state(self):
+        if not self.path.is_file(): raise OSError("Alpha database is unavailable")
+        with connect(self.path) as d:
+            return get_state(d)
+    def _change(self, action):
+        if not self.path.is_file(): raise OSError("Alpha database is unavailable")
+        with connect(self.path) as d: return change(d,action)
+    async def run(self,hass,action):
+        if action is None: return await hass.async_add_executor_job(self._state)
+        return await hass.async_add_executor_job(self._change,action)
+
+class RemoteStore:
+    def __init__(self, origin, token):
+        u=urlsplit(origin)
+        if u.scheme != "https" or not u.hostname or u.username or u.password or u.query or u.fragment or u.path not in ("","/"):
+            raise ValueError("Alpha-API braucht einen festen HTTPS-Ursprung.")
+        self.origin=origin.rstrip("/")
+        self.token=token
+    async def run(self,hass,action):
+        session=async_get_clientsession(hass)
+        async with session.request("GET" if action is None else "POST",
+            self.origin + ("/api/state" if action is None else "/api/change"),
+            json=action, headers={"Authorization":"Bearer "+self.token},
+            allow_redirects=False, timeout=aiohttp.ClientTimeout(total=7)) as response:
+            if response.status != 200: raise OSError("Alpha-API ist nicht verfügbar.")
+            return await response.json()
+
+async def async_setup(hass, config):
+    opt=config.get(DOMAIN) or {}
+    url,token=opt.get("api_url"),opt.get("api_token")
+    if bool(url)!=bool(token):
+        _LOGGER.error("Externe Alpha-API benötigt URL und Token")
+        return False
+    try:
+        store=RemoteStore(url,token) if url else LocalStore(Path(hass.config.path(".storage","einkauf_alpha.sqlite")))
+        if not url:
+            await hass.async_add_executor_job(store.initialize)
+            await store.run(hass,None)
+    except (OSError,ValueError,sqlite3.Error):
+        _LOGGER.error("Einkaufsliste Alpha konnte nicht eingerichtet werden")
+        return False
+    reference=await hass.async_add_executor_job(
+        read_reference, Path(hass.config.path(".storage","einkauf_alpha_reference.json")))
+    if not async_panel_exists(hass, "einkauf-alpha"):
+        path = "/api/einkauf_alpha/panel.js"
+        await hass.http.async_register_static_paths([
+            StaticPathConfig(path, str(Path(__file__).with_name("panel.js")), False)
+        ])
+        await panel_custom.async_register_panel(
+            hass, frontend_url_path="einkauf-alpha",
+            webcomponent_name="einkauf-alpha-panel", module_url=path,
+            sidebar_title="Einkaufsliste Alpha", sidebar_icon="mdi:cart-outline",
+            require_admin=True,
+        )
+    hass.data[DOMAIN]=(store, Lock(), reference)
+    ws.async_register_command(hass, ws_state)
+    ws.async_register_command(hass, ws_change)
+    return True
+
+async def _run(hass,connection,msg,action):
+    try:
+        store, lock, reference=hass.data[DOMAIN]
+        async with lock: result=await store.run(hass,action)
+        if action is None and reference is not None and msg.get("include_reference", True): result={**result,"reference":reference}
+    except ValidationError as error:
+        connection.send_error(msg["id"],"invalid_value",str(error))
+    except (ValueError,TypeError):
+        connection.send_error(msg["id"],"invalid_value","Eingabe ungültig.")
+    except (OSError,sqlite3.Error,aiohttp.ClientError,TimeoutError):
+        connection.send_error(msg["id"],"unavailable","Die Alpha-Datenbank ist gerade nicht erreichbar.")
+    else:
+        if action is not None:
+            hass.bus.async_fire('einkauf_alpha_updated')
+        connection.send_result(msg["id"],result)
+
+@ws.require_admin
+@ws.async_response
+@ws.websocket_command({"type":"einkauf_alpha/state",vol.Optional("include_reference",default=True):bool})
+async def ws_state(hass,connection,msg):
+    await _run(hass,connection,msg,None)
+
+@ws.require_admin
+@ws.async_response
+@ws.websocket_command({"type":"einkauf_alpha/change",
+    "data":vol.Schema({
+        "action":vol.In(("add","complete","undo","catalog_save","catalog_set_store","settings_save","clear_open","undo_clear","adjust_qty","reset_qty","clear_done","catalog_group_save","catalog_order_save")),
+        vol.Optional("article_id"):str,vol.Optional("id"):str,vol.Optional("name"):str,
+        vol.Optional("qty"):int,vol.Optional("needed_on"):str,vol.Optional("buy_from"):str,
+        vol.Optional("note"):str,
+        vol.Optional("category"):str,
+        vol.Optional("subgroup"):vol.Any(None,str),
+        vol.Optional("icon"):vol.Any(None,str),
+        vol.Optional("default_store"):vol.Any(None,vol.In(STORES)),
+        vol.Optional("store_override"):vol.Any(None,vol.In(STORES)),
+        vol.Optional("scope"):str,
+        vol.Optional("batch_id"):str,
+        vol.Optional("undo_delay"):int,
+        vol.Optional("path"):str,vol.Optional("items"):[str],
+        vol.Optional("qty_delta"):int
+    })})
+async def ws_change(hass,connection,msg):
+    await _run(hass,connection,msg,msg["data"])
+

@@ -1,0 +1,1 @@
+{"domain":"einkauf_alpha","name":"Einkaufsliste Alpha","version":"1.1.0-alpha.2","dependencies":["panel_custom","websocket_api"],"integration_type":"service","iot_class":"local_polling","codeowners":[]}
