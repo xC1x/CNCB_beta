@@ -39,10 +39,16 @@ Vor einem Release: Python- und Frontendtests, Hassfest, Marketplace-Validierung 
 
 
 ### Einkaufshistorie und Preise
-„Liste leeren“ unter **Schon gekauft** verschiebt diese Positionen in die lokale
-Historie. Sie bleiben erhalten, werden aber nicht mit jeder Aktualisierung an
-das Panel übertragen. Alte, bereits ausgeblendete Käufe werden einmalig
-übernommen. Die Änderung betrifft keine offenen oder geplanten Positionen.
+„Liste leeren“ unter **Schon gekauft** übernimmt die Positionen in Summenzähler
+pro Artikel (Kaufpositionen und Stückzahl). Käufe, die bereits ausgeblendet
+wurden oder seit mehr als 30 Tagen abgehakt sind, werden beim Laden oder einem
+neuen Einkauf ebenfalls zusammengefasst. Es gibt kein separates Protokoll pro
+Einkauf. Für die Prognose bleiben maximal die letzten 25 unterschiedlichen
+Kauftage je Artikel; mehrere Käufe am selben Tag zählen dafür einmal. Ein
+Altbestand ohne Kaufdatum erhöht nur die Summen. Offene und geplante Positionen
+bleiben unberührt. Die Prognose ist ab fünf Kauftagen verfügbar und verwendet
+den Median der Abstände; der statistische Durchschnitt wird getrennt berechnet.
+Eine Anzeige oder automatische Übernahme auf die Liste ist noch nicht enthalten.
 
 Die Datenbank unterstützt getrennte Preisbeobachtungen je Artikel, Laden,
 Datum, Einheit und Währung sowie verknüpfbare Bonpositionen. Preise werden

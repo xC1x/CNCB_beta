@@ -93,8 +93,9 @@ class BackendTest(unittest.TestCase):
   self.assertEqual(after[0],[dict(before[0][0],default_store=None,catalog_edited=0)])
   self.assertEqual(after[1],[])
   with db.connect(self.p) as d:
-   row=d.execute("select id,name,qty,bought_at,source from purchase_history").fetchall()
-   self.assertEqual([tuple(x) for x in row],[('historic','Tomaten alt',5,None,'import')])
+   row=d.execute("select article_name,purchase_count,quantity_total from purchase_stats").fetchall()
+   self.assertEqual([tuple(x) for x in row],[('Tomaten alt',1,5)])
+   self.assertEqual(d.execute("select count(*) from purchase_days").fetchone()[0],0)
   self.assertEqual(after[2],before[2])
  def test_group_labels_order_and_icons_preserve_references(self):
   before=self.rows()
@@ -108,7 +109,7 @@ class BackendTest(unittest.TestCase):
   action(self.p,action='catalog_order_save',path='Gemuese / Frisch',items=['g:Pilze','a:abc'])
   self.assertEqual(self.rows(),(before[0],[],before[2]))
   with db.connect(self.p) as d:
-   self.assertEqual(d.execute('select count(*) from purchase_history').fetchone()[0],1)
+   self.assertEqual(d.execute('select count(*) from purchase_stats').fetchone()[0],1)
    out=db.get_state(d)
   self.assertEqual(out['group_meta']['Gemuese'],{'name':'Gemüse','icon':'motif:4b-a'})
   self.assertEqual(out['group_meta']['Gemuese / Frisch']['name'],'Frisches')
@@ -463,16 +464,51 @@ class BackendTest(unittest.TestCase):
   self.assertIn('historic',rows) # inherited hidden purchase before migration
   self.assertNotIn(ids['aldi'],rows);self.assertNotIn(ids[None],rows)
   with db.connect(self.p) as d:
-   history=d.execute("select id,name,qty,bought_at,store from purchase_history order by store").fetchall()
-   self.assertEqual([(r["id"],r["name"],r["qty"],r["store"]) for r in history],
-                    [(ids[None],"Tomaten",1,None),(ids['aldi'],"Tomaten",1,'aldi')])
-   self.assertTrue(all(r["bought_at"] for r in history))
-   self.assertNotIn('purchase_history',db.get_state(d))
+   stats=d.execute("select purchase_count,quantity_total from purchase_stats where article_id='abc'").fetchone()
+   self.assertEqual(tuple(stats),(2,2))
+   self.assertEqual(d.execute("select count(*) from purchase_days").fetchone()[0],1)
+   self.assertNotIn('purchase_stats',db.get_state(d))
   self.assertEqual(action(self.p,action='clear_done',scope='aldi')['count'],0)
   self.assertEqual(sum(r['complete']==0 for r in rows.values()),1)
   action(self.p,action='undo',id=ids['lidl'])
   self.assertEqual(sum(r['trip_current'] for r in self.rows()[1]),0)
 
+
+ def test_history_keeps_25_dates_and_all_totals_without_bloating_list(self):
+  with db.connect(self.p) as d:
+   first=db.datetime.date(2026,1,1)
+   rows=[(str(n),2,(first+db.datetime.timedelta(days=7*n)).isoformat()) for n in range(40)]
+   # Include a second in-store checkout and a legacy row with no date.
+   rows.extend([("same-day",3,rows[-1][2]),("no-date",4,None)])
+   d.executemany("insert into shopping(id,position,article_id,name,qty,complete,bought_at,source) values(?,2,'abc','Tomaten',?,1,?,'test')",rows)
+  db.migrate(self.p);db.migrate(self.p)
+  with db.connect(self.p) as d:
+   self.assertEqual(tuple(d.execute("select purchase_count,quantity_total from purchase_stats").fetchone()),(43,92))
+   saved=[r[0] for r in d.execute("select purchase_day from purchase_days order by purchase_day")]
+   self.assertEqual(saved,[r[2] for r in rows[15:40]])
+   self.assertEqual(db.get_state(d)['shopping'],[])
+   next_day=(first+db.datetime.timedelta(days=7*40)).isoformat()
+   self.assertEqual(db.purchase_prediction(saved),{"purchase_days":25,"mean_interval_days":7.0,"next_purchase_day":next_day})
+
+ def test_insight_includes_recent_checkout_and_excludes_undo(self):
+  db.migrate(self.p)
+  action(self.p,action='add',article_id='abc',qty=2)
+  i=self.rows()[1][-1]['id']
+  action(self.p,action='complete',id=i)
+  get=lambda:action(self.p,action='purchase_insight',article_id='abc')
+  self.assertEqual(get(),{'purchase_count':2,'quantity_total':7,'purchase_days':1,'mean_interval_days':None,'next_purchase_day':None})
+  action(self.p,action='undo',id=i)
+  self.assertEqual(get()['purchase_count'],1)
+  self.assertEqual(get()['purchase_days'],0)
+  with self.assertRaises(db.ValidationError): action(self.p,action='purchase_insight',article_id='invalid')
+ def test_prediction_needs_minimum_days_and_resists_an_outlier(self):
+  self.assertIsNone(db.purchase_prediction(['2026-01-01','2026-01-01','2026-01-08'])['next_purchase_day'])
+  p=db.purchase_prediction(['2026-01-01','2026-01-08','2026-01-15','2026-01-22','2026-02-26'])
+  self.assertEqual(p['mean_interval_days'],14.0)
+  self.assertEqual(p['next_purchase_day'],'2026-03-05')
+  self.assertEqual(db.purchase_day('2026-01-01T22:30:00+00:00'),'2026-01-01')
+  self.assertEqual(db.purchase_day('2026-01-01T23:30:00+00:00'),'2026-01-02')
+  self.assertIsNone(db.purchase_day('invalid'))
 
  def test_receipt_and_price_schema_preserves_catalog_and_history(self):
   with db.connect(self.p) as d:

@@ -15,14 +15,18 @@ ORDER_SCHEMA = "create table if not exists catalog_display_order (path text prim
 # Archive completed purchases separately; receipt and price records are not exposed
 # in panel state and, for now, have no public import or price-editing action.
 HISTORY_SCHEMA = (
- """create table if not exists purchase_history (
-  id text primary key, position integer not null,
+ """create table if not exists purchase_stats (
+  product_key text primary key,
   article_id text references catalog(id) on delete set null,
-  name text not null, qty integer not null check(qty between 1 and 999),
-  bought_at text, store text, needed_on text, buy_from text, note text,
-  source text not null, split_parent_id text
+  article_name text not null,
+  purchase_count integer not null check(purchase_count>=0),
+  quantity_total integer not null check(quantity_total>=0)
  )""",
- "create index if not exists purchase_history_article_time on purchase_history(article_id,bought_at)",
+ """create table if not exists purchase_days (
+  product_key text not null references purchase_stats(product_key) on delete cascade,
+  purchase_day text not null,
+  primary key(product_key,purchase_day)
+ )""",
  """create table if not exists purchase_receipts (
   id text primary key, fingerprint text not null unique
   check(length(fingerprint)=64 and fingerprint not glob '*[^0-9a-f]*'),
@@ -108,16 +112,84 @@ def migrate(p):
   d.execute("create index if not exists alpha_clear_lookup on shopping(clear_batch) where clear_batch is not null")
   for statement in HISTORY_SCHEMA: d.execute(statement)
   archive_purchases(d, "trip_current=0")
+  archive_old_current_trips(d)
+
+
+HISTORY_LIMIT=25
+FORECAST_MIN_DAYS=5
+CURRENT_TRIP_MAX_AGE_DAYS=30
+
+
+def purchase_day(value):
+ """Reduce rolls, split checkouts and day boundaries to a local purchase date."""
+ if not value: return None
+ try:
+  at=datetime.datetime.fromisoformat(value)
+  if at.tzinfo is None: return at.date().isoformat()
+  try: return at.astimezone(ZoneInfo("Europe/Berlin")).date().isoformat()
+  except ZoneInfoNotFoundError: return at.date().isoformat()
+ except ValueError:
+  return None
 
 
 def archive_purchases(d, condition, args=()):
- """Move the identical selection in one transaction, retaining original IDs."""
- fields="id, position, article_id, name, qty, bought_at, store, needed_on, buy_from, note, source, split_parent_id"
+ """Summarize in the same transaction that removes finalized list positions."""
  eligible="complete=1 and clear_batch is null and qty_removed_at is null and "+condition
- copied=d.execute("insert into purchase_history("+fields+") select "+fields+" from shopping where "+eligible,args).rowcount
+ rows=d.execute("select article_id,name,qty,bought_at from shopping where "+eligible,args).fetchall()
+ updated=set()
+ for row in rows:
+  product="article:"+row["article_id"] if row["article_id"] else "name:"+key(row["name"])
+  d.execute("""insert into purchase_stats(product_key,article_id,article_name,purchase_count,quantity_total)
+   values(?,?,?,1,?) on conflict(product_key) do update set
+    article_name=excluded.article_name, purchase_count=purchase_count+1,
+    quantity_total=quantity_total+excluded.quantity_total""",
+   (product,row["article_id"],row["name"],row["qty"]))
+  day=purchase_day(row["bought_at"])
+  if day:
+   d.execute("insert or ignore into purchase_days values(?,?)",(product,day))
+   updated.add(product)
+ for product in updated:
+  d.execute("""delete from purchase_days where product_key=? and purchase_day in
+   (select purchase_day from purchase_days where product_key=? order by purchase_day desc limit -1 offset ?)""",
+   (product,product,HISTORY_LIMIT))
  removed=d.execute("delete from shopping where "+eligible,args).rowcount
- if copied!=removed: raise sqlite3.IntegrityError("Purchase archive count mismatch")
+ if len(rows)!=removed: raise sqlite3.IntegrityError("Purchase archive count mismatch")
  return removed
+
+
+def archive_old_current_trips(d):
+ cutoff=(utcnow()-datetime.timedelta(days=CURRENT_TRIP_MAX_AGE_DAYS)).isoformat()
+ return archive_purchases(d,"trip_current=1 and bought_at<?",(cutoff,))
+
+
+def purchase_prediction(days):
+ """Estimate the next purchase from distinct days, without writing any list item."""
+ recent=sorted(set(datetime.date.fromisoformat(day) for day in days))[-HISTORY_LIMIT:]
+ gaps=[(b-a).days for a,b in zip(recent,recent[1:])]
+ mean=round(sum(gaps)/len(gaps),1) if gaps else None
+ next_day=None
+ if len(recent)>=FORECAST_MIN_DAYS:
+  middle=sorted(gaps)
+  k=len(middle)//2
+  interval=middle[k] if len(middle)%2 else (middle[k-1]+middle[k]+1)//2
+  next_day=(recent[-1]+datetime.timedelta(days=interval)).isoformat()
+ return {"purchase_days":len(recent),"mean_interval_days":mean,"next_purchase_day":next_day}
+
+
+def purchase_insight(d, article_id):
+ """Read one article's forecast only when requested, not on every panel refresh."""
+ if not isinstance(article_id,str) or not article_id or not d.execute(
+      "select 1 from catalog where id=?",(article_id,)).fetchone():
+  raise ValidationError("Artikel unbekannt.")
+ product="article:"+article_id
+ sums=d.execute("select purchase_count,quantity_total from purchase_stats where product_key=?",(product,)).fetchone()
+ recent=d.execute("""select qty,bought_at from shopping where article_id=? and complete=1
+  and clear_batch is null and qty_removed_at is null""",(article_id,)).fetchall()
+ days=[r[0] for r in d.execute("select purchase_day from purchase_days where product_key=?",(product,))]
+ days.extend(day for r in recent if (day:=purchase_day(r["bought_at"])))
+ counts,quantity=tuple(sums) if sums else (0,0)
+ return {"purchase_count":counts+len(recent),"quantity_total":quantity+sum(r["qty"] for r in recent),
+         **purchase_prediction(days)}
 
 
 def checked_store(value):
@@ -517,12 +589,15 @@ def checkout(d,q,today):
  else:
   completed=ident
   d.execute("update shopping set complete=1,bought_at=?,trip_current=1 where id=?",(now,ident))
+ archive_old_current_trips(d)
  return {"ok":True,"completed_id":completed,"remaining_qty":remaining}
 
 def change(d, q, *, today=None, reference=None):
  route=q.get("action")
  if route=="catalog_group_preview":
   return preview_article_groups(d,q)
+ if route=="purchase_insight":
+  return purchase_insight(d,q.get("article_id"))
  if route in ("adjust_qty","reset_qty"):
   return adjust_qty(d,q,today)
  elif route=="catalog_group_save":

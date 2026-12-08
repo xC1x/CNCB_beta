@@ -1,7 +1,7 @@
 # Versionsverlauf
 
 ## 1.1.7
-- Abgeschlossene Einkäufe werden beim Leeren von „Schon gekauft“ in eine getrennte Historie verschoben. Früher ausgeblendete Käufe wandern bei der Migration ebenfalls ins Archiv.
+- Abgeschlossene Einkäufe werden pro Artikel zusammengefasst. Maximal 25 Kauftage liefern den durchschnittlichen Abstand und eine robuste Prognose ab fünf Kauftagen.
 - Datenbankgrundlage für Preisverlauf, Kassenbons und Bonpositionen. Noch keine Preis-Eingabemaske, automatische Artikelanlage oder OCR.
 
 ## 1.1.6
