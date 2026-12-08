@@ -64,7 +64,7 @@ test('Farbsymbole plus MDI-Fallback mit deutscher Suche',()=>{
 test('Einstellung 0 bleibt 0; Leeren erfasst keine zukünftigen, gekauften oder fremd zugeordneten Positionen',async()=>{
  const p=setup();p.state.settings={undo_delay:0};assert.equal(p.undoSeconds,0);
  const d=p.shadowRoot.querySelector('dialog');p.settings();let f=d.children[0],i=list(f).find(v=>v.tag==='input');assert.equal(i.value,'0');i.value='45';
- await f.onsubmit({preventDefault(){}});assert.deepEqual(p.logs[0],{action:'settings_save',undo_delay:45});
+ await f.onsubmit({preventDefault(){}});assert.deepEqual(p.logs[0],{action:'settings_save',undo_delay:45,appearance:{storeColors:{},storeIcons:{}}});
  p.listStore='aldi';const date=p.today();
  assert.ok(p.clearMatches({store:'aldi',complete:false},'aldi',date));
  for(const x of [{store:null,complete:false},{store:'lidl',complete:false},{store:'aldi',complete:true},{store:'aldi',complete:false,buy_from:'2099-12-30'}])assert.equal(p.clearMatches(x,'aldi',date),false);
@@ -269,4 +269,52 @@ test('Gruppen: API-Schutz anzeigen; nach Erfolg zur Elterngruppe',async()=>{
  assert.deepEqual(p.logs,[{action:'catalog_group_delete',path:'Gemüse / Wurzeln'}]);
  assert.equal(p.path.join('/'),'Gemüse');assert.equal(d.open,false);
  p.editGroup([],false);assert.equal(button(d,'Gruppe löschen'),undefined);
+});
+
+test('Im Laden zeigt Kommentar, Artikelicon und Menge; Für später ist ein eigener Knopf',()=>{
+ const p=setup(),r=new E();
+ p.today=()=>'2026-12-08';p.page='list';p.listStore='aldi';p.state.shopping=[
+  {id:'now',article_id:'t',name:'Toast',qty:10,store:'aldi',note:'Dunkel toasten'},
+  {id:'later',article_id:'t',name:'Toast später',qty:2,buy_from:'2026-12-26',store:'aldi',note:'Für den Besuch'},
+  {id:'other',name:'Nur dm',qty:1,buy_from:'2026-12-26',store:'dm'}
+ ];
+ p.shopping(r);
+ assert.ok(list(r).some(x=>x.textContent==='Dunkel toasten'));
+ assert.ok(list(r).some(x=>x.tag==='ha-icon'));
+ assert.ok(list(r).some(x=>x.attrs['aria-label']==='Menge: 10'));
+ const future=button(r,'Für später (1)');assert.ok(future);future.onclick();
+ r.replaceChildren();p.shopping(r);
+ assert.ok(list(r).some(x=>x.className==='shop-badge shop-later'&&x.dateTime==='2026-12-26'));
+ assert.ok(list(r).some(x=>x.textContent==='Für den Besuch'));
+ assert.ok(!list(r).some(x=>x.textContent==='Nur dm'||x.textContent==='Dunkel toasten'));
+ assert.equal(button(r,'Liste leeren').disabled,true);
+});
+test('Ganz abhaken oder 6 von 10 abhaken geht über getrennte Aktionen',async()=>{
+ const p=setup(),r=new E(),d=p.shadowRoot.querySelector('dialog');p.page='list';
+ p.state.shopping=[{id:'a',article_id:'t',name:'Toast',qty:10,store:null}];
+ p.shopping(r);await button(r,'Alles abhaken: Toast').onclick();
+ assert.deepEqual(p.logs[0],{action:'complete',id:'a'});
+ button(r,'Teilmenge').onclick();
+ const input=list(d).find(e=>e.tag==='input');assert.equal(input.max,10);input.value='6';
+ await d.children[0].onsubmit({preventDefault(){}});
+ assert.deepEqual(p.logs[1],{action:'complete_qty',id:'a',qty:6});
+});
+test('Einstellungen behalten getrennte Farben und lokal installierte Laden-Icons',async()=>{
+ const p=setup(),d=p.shadowRoot.querySelector('dialog');
+ p.state.settings={appearance:{buttonColor:'#102030',textColor:'#ffffff',badgeColor:'#abcdef',badgeTextColor:'#101010',storeColors:{aldi:'#806060'},storeIcons:{aldi:'example:shop'}}};
+ p.settings();
+ const fields=list(d).filter(x=>x.tag==='input');
+ const color=fields.find(x=>x.attrs['aria-label']==='Knopffarbe als Hexwert');
+ assert.equal(color.value,'#102030');color.value='#123456';
+ assert.equal(p.stores[0][2],'example:shop');assert.equal(p.iconNode('example:shop').attrs.icon,'example:shop');
+ await d.children[0].onsubmit({preventDefault(){}});
+ assert.deepEqual(p.logs[0].appearance,{buttonColor:'#123456',textColor:'#ffffff',badgeColor:'#abcdef',badgeTextColor:'#101010',storeColors:{aldi:'#806060'},storeIcons:{aldi:'example:shop'}});
+ p.settings();button(d,'Farben und Symbole zurücksetzen').onclick();
+ await d.children[0].onsubmit({preventDefault(){}});
+ assert.deepEqual(p.logs[1].appearance,{storeColors:{},storeIcons:{}});
+});
+test('Update in der Kopfzeile ist ein Link zum nativen Repo, kein Auto-Install',()=>{
+ const p=setup();p.render();
+ assert.match(p.shadowRoot.innerHTML,/href="\/marketplace\/repository\?owner=xC1x&repository=CNCB_beta&category=integration"/);
+ assert.deepEqual(p.logs,[]);
 });

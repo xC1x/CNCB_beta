@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 class ValidationError(ValueError):
  """Only fixed application validation messages are safe for browser display."""
 
-SETTINGS_SCHEMA = "create table if not exists alpha_settings (id integer primary key check(id=1), undo_delay integer not null check(undo_delay between 0 and 300))"
+SETTINGS_SCHEMA = "create table if not exists alpha_settings (id integer primary key check(id=1), undo_delay integer not null check(undo_delay between 0 and 300), appearance text not null default '{}')"
 CLEAR_SCHEMA = "create table if not exists alpha_clear_batches (batch_id text primary key, scope text not null, expires_at text not null)"
 
 GROUP_SCHEMA = "create table if not exists catalog_group_meta (path text primary key, name text not null, icon text)"
@@ -29,7 +29,7 @@ create table if not exists shopping (
  id text primary key, position integer not null, article_id text references catalog(id),
  name text not null, qty integer not null check(qty between 1 and 999),
  complete integer not null default 0 check(complete in (0,1)), bought_at text,
- needed_on text, buy_from text, note text, source text not null, store text check(store in ('aldi','lidl','bauer','dm')), clear_batch text, qty_removed_at text, trip_current integer not null default 0 check(trip_current in (0,1))
+ needed_on text, buy_from text, note text, source text not null, store text check(store in ('aldi','lidl','bauer','dm')), clear_batch text, qty_removed_at text, trip_current integer not null default 0 check(trip_current in (0,1)), split_parent_id text
 );
 """ + SETTINGS_SCHEMA + ';' + CLEAR_SCHEMA + ';' + GROUP_SCHEMA + ';' + ORDER_SCHEMA + ';'
 def key(x): return unicodedata.normalize("NFC",x).strip().casefold()
@@ -54,6 +54,8 @@ def migrate(p):
   d.execute(GROUP_SCHEMA)
   d.execute(ORDER_SCHEMA)
   for table,column,definition in (
+   ("alpha_settings","appearance","text not null default '{}'"),
+   ("shopping","split_parent_id","text"),
    ("catalog","default_store","text check(default_store in ('aldi','lidl','bauer','dm'))"),
    ("catalog","catalog_edited","integer not null default 0 check(catalog_edited in (0,1))"),
    ("shopping","store","text check(store in ('aldi','lidl','bauer','dm'))"),
@@ -336,15 +338,42 @@ def get_rows(d,table):
 def utcnow():
  return datetime.datetime.now(datetime.timezone.utc)
 
+def get_settings(d):
+ row=d.execute("select undo_delay,appearance from alpha_settings where id=1").fetchone()
+ return {"undo_delay":row[0],"appearance":json.loads(row[1])} if row else {"undo_delay":60,"appearance":{}}
+
+def validate_appearance(value):
+ plain=("buttonColor","textColor","badgeColor","badgeTextColor")
+ grouped=("storeColors","storeIcons")
+ if not isinstance(value,dict) or any(k not in (*plain,*grouped) for k in value):
+  raise ValidationError("Ungültige Darstellungseinstellungen.")
+ def checked_color(color):
+  if not isinstance(color,str) or not re.fullmatch(r"#[a-fA-F0-9]{6}",color):
+   raise ValidationError("Farbe muss im Format #RRGGBB angegeben werden.")
+  return color
+ result={}
+ for field,val in value.items():
+  if field in plain:
+   result[field]=checked_color(val)
+   continue
+  if not isinstance(val,dict) or any(k not in (*STORES,"egal") for k in val):
+   raise ValidationError("Unbekannter Laden in den Darstellungseinstellungen.")
+  if field=="storeColors":
+   result[field]={store:checked_color(v) for store,v in val.items()}
+  else:
+   if any(not isinstance(v,str) or not 1<=len(v)<=128 for v in val.values()):
+    raise ValidationError("Icon ungültig.")
+   result[field]={store:valid_icon(v) for store,v in val.items()}
+ return result
+
 def get_state(d):
- row=d.execute("select undo_delay from alpha_settings where id=1").fetchone()
  recent=d.execute("""select b.batch_id,b.scope,b.expires_at,count(s.id) as count
   from alpha_clear_batches b join shopping s on s.clear_batch=b.batch_id and s.complete=0
   where b.expires_at>? group by b.batch_id order by b.expires_at desc,b.batch_id desc limit 1""",(utcnow().isoformat(),)).fetchone()
  return {**{k:get_rows(d,k) for k in ("catalog","shopping","layout")},
    "group_meta": {r["path"]:{"name":r["name"],"icon":r["icon"]} for r in d.execute("select * from catalog_group_meta")},
    "display_order": {r["path"]:json.loads(r["items"]) for r in d.execute("select * from catalog_display_order")},
-   "settings":{"undo_delay":row[0] if row else 60},"recent_clear":dict(recent) if recent else None}
+   "settings":get_settings(d),"recent_clear":dict(recent) if recent else None}
 
 def local_today():
  try:
@@ -397,6 +426,46 @@ def adjust_qty(d,q,today):
  count=d.execute("select coalesce(sum(qty),0) from shopping where "+ready,params).fetchone()[0]
  return {"ok":True,"count":count,"changed":changed}
 
+def checkout(d,q,today):
+ ident=q.get("id")
+ if not isinstance(ident,str) or not ident: raise ValidationError("Eintrag nicht mehr verfügbar.")
+ route=q.get("action")
+ amount=q.get("qty") if route=="complete_qty" else None
+ if route=="complete_qty" and (type(amount) is not int or not 1<=amount<=999):
+  raise ValidationError("Ungültige Menge.")
+ d.execute("begin immediate")
+ row=d.execute("select * from shopping where id=? and clear_batch is null and qty_removed_at is null",(ident,)).fetchone()
+ if row is None or bool(row["complete"])!=(route=="undo"): raise ValidationError("Eintrag nicht mehr verfügbar.")
+ if route=="undo":
+  # Merge only with the original, still open and unchanged in its identifying details.
+  parent=row["split_parent_id"]
+  if parent:
+   fields=("article_id","name","position","needed_on","buy_from","note","source","store")
+   criteria=" and ".join(field+" is ?" for field in fields)
+   changed=d.execute("update shopping set qty=qty+? where id=? and qty<=? and complete=0 and clear_batch is null and qty_removed_at is null and "+criteria,
+    (row["qty"],parent,999-row["qty"],*(row[field] for field in fields))).rowcount
+   if changed:
+    d.execute("delete from shopping where id=?",(ident,))
+    return {"ok":True}
+  d.execute("update shopping set complete=0,bought_at=null,trip_current=0,split_parent_id=null where id=?",(ident,))
+  return {"ok":True}
+ if row["buy_from"] and row["buy_from"]>(today or local_today()):
+  raise ValidationError("Dieser Artikel steht erst später zum Einkauf an.")
+ available=row["qty"]
+ amount=available if amount is None else amount
+ if amount>available: raise ValidationError("Die offene Menge wurde geändert. Bitte erneut auswählen.")
+ remaining=available-amount
+ now=utcnow().isoformat()
+ if remaining:
+  completed=uuid.uuid4().hex
+  d.execute("update shopping set qty=? where id=?",(remaining,ident))
+  d.execute("""insert into shopping(id,position,article_id,name,qty,complete,bought_at,needed_on,buy_from,note,source,store,trip_current,split_parent_id)
+   select ?,position,article_id,name,?,1,?,needed_on,buy_from,note,source,store,1,id from shopping where id=?""",(completed,amount,now,ident))
+ else:
+  completed=ident
+  d.execute("update shopping set complete=1,bought_at=?,trip_current=1 where id=?",(now,ident))
+ return {"ok":True,"completed_id":completed,"remaining_qty":remaining}
+
 def change(d, q, *, today=None, reference=None):
  route=q.get("action")
  if route=="catalog_group_preview":
@@ -419,8 +488,12 @@ def change(d, q, *, today=None, reference=None):
   n=q.get("undo_delay")
   if type(n) is not int or not 0<=n<=300:
    raise ValidationError("Verzögerung muss eine ganze Zahl zwischen 0 und 300 Sekunden sein.")
-  d.execute("insert into alpha_settings(id,undo_delay) values(1,?) on conflict(id) do update set undo_delay=excluded.undo_delay",(n,))
-  return {"ok":True,"settings":{"undo_delay":n}}
+  if "appearance" in q:
+   appearance=validate_appearance(q["appearance"])
+   d.execute("insert into alpha_settings(id,undo_delay,appearance) values(1,?,?) on conflict(id) do update set undo_delay=excluded.undo_delay,appearance=excluded.appearance",(n,json.dumps(appearance)))
+  else:
+   d.execute("insert into alpha_settings(id,undo_delay) values(1,?) on conflict(id) do update set undo_delay=excluded.undo_delay",(n,))
+  return {"ok":True,"settings":get_settings(d)}
  elif route=="clear_open":
   scope=q.get("scope")
   if scope not in ("all","egal",*STORES): raise ValidationError("Bitte einen gültigen Listenfilter auswählen.")
@@ -480,10 +553,7 @@ def change(d, q, *, today=None, reference=None):
   d.execute("""insert into shopping(id,position,article_id,name,qty,needed_on,buy_from,note,source,store)
     values(?,(select coalesce(max(position),0)+1 from shopping),?,?,?,?,?,?,'alpha',?)""",
     (uuid.uuid4().hex,item,name,qty,q.get("needed_on"),q.get("buy_from"),note,store))
- elif route in ("complete","undo"):
-  now=datetime.datetime.now(datetime.timezone.utc).isoformat()
-  n=d.execute("update shopping set complete=?, bought_at=?, trip_current=? where id=? and clear_batch is null and qty_removed_at is null",
-   (int(route=="complete"),now if route=="complete" else None,int(route=="complete"),q.get("id"))).rowcount
-  if not n: raise ValidationError("Eintrag nicht mehr verfügbar.")
+ elif route in ("complete","complete_qty","undo"):
+  return checkout(d,q,today)
  else: raise ValidationError("Aktion unbekannt.")
  return {"ok":True}

@@ -176,7 +176,7 @@ async def ws_state(hass,connection,msg):
 @ws.async_response
 @ws.websocket_command({"type":"einkauf_alpha/change",
     "data":vol.Schema({
-        "action":vol.In(("add","complete","undo","catalog_save","catalog_set_store","settings_save","clear_open","undo_clear","adjust_qty","reset_qty","clear_done","catalog_group_save","catalog_order_save","catalog_group_preview","catalog_delete","catalog_group_delete")),
+        "action":vol.In(("add","complete","undo","catalog_save","catalog_set_store","settings_save","clear_open","undo_clear","adjust_qty","reset_qty","clear_done","catalog_group_save","catalog_order_save","catalog_group_preview","catalog_delete","catalog_group_delete","complete_qty")),
         vol.Optional("article_id"):str,vol.Optional("id"):str,vol.Optional("name"):str,
         vol.Optional("qty"):int,vol.Optional("needed_on"):str,vol.Optional("buy_from"):str,
         vol.Optional("note"):str,
@@ -187,7 +187,7 @@ async def ws_state(hass,connection,msg):
         vol.Optional("store_override"):vol.Any(None,vol.In(STORES)),
         vol.Optional("scope"):str,
         vol.Optional("batch_id"):str,
-        vol.Optional("undo_delay"):int,
+        vol.Optional("undo_delay"):int,vol.Optional("appearance"):dict,
         vol.Optional("path"):str,vol.Optional("items"):[str],
         vol.Optional("group_icons"):{str:vol.Any(None,str)},
         vol.Optional("qty_delta"):int

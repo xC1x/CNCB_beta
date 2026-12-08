@@ -1,6 +1,11 @@
 # Versionsverlauf
 
-## In Entwicklung
+## 1.1.0-alpha.5
+- Deutliche Warnung und Bestätigung vor dem Löschen von Artikeln und leeren Gruppen.
+- Dezenter Update-Link zum offiziellen Marketplace-Eintrag der Integration.
+- Artikelsymbole und Positionskommentare beim Einkauf; eigener Knopf für spätere Einkäufe, Termin links und Menge rechts.
+- Ganze Position oder Teilmenge abhaken; Rest bleibt auf der Liste.
+- Einstellbare Knopf-, Schrift-, Badge- und Ladenfarben, eigenständige Badge-Schriftfarbe und frei wählbare Laden-Symbole aus lokal installierten Icon-Sets.
 - Artikel und leere Gruppen lassen sich im Katalog nach Bestätigung löschen. Einkaufseinträge bleiben erhalten; gefüllte Gruppen werden nicht kaskadierend gelöscht.
 
 ## 1.1.0-alpha.4

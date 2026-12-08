@@ -3,6 +3,8 @@ from importlib.util import spec_from_file_location,module_from_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import ast,json,logging,sqlite3,sys,unittest
 ROOT=Path(__file__).parent
 TARGET=ROOT/'custom_components'/'einkauf_alpha'
@@ -83,12 +85,13 @@ class BackendTest(unittest.TestCase):
    d.execute('alter table shopping drop column clear_batch')
    d.execute('alter table shopping drop column qty_removed_at')
    d.execute('drop table alpha_settings')
+   d.execute('alter table shopping drop column split_parent_id')
    d.execute('drop table alpha_clear_batches')
   before=self.rows()
   db.migrate(self.p); db.migrate(self.p)
   after=self.rows()
   self.assertEqual(after[0],[dict(before[0][0],default_store=None,catalog_edited=0)])
-  self.assertEqual(after[1],[dict(before[1][0],store=None,clear_batch=None,qty_removed_at=None)])
+  self.assertEqual(after[1],[dict(before[1][0],store=None,clear_batch=None,qty_removed_at=None,split_parent_id=None)])
   self.assertEqual(after[2],before[2])
  def test_group_labels_order_and_icons_preserve_references(self):
   before=self.rows()
@@ -209,13 +212,13 @@ class BackendTest(unittest.TestCase):
  def test_undo_delay_persists(self):
   def settings():
    with db.connect(self.p) as d: return db.get_state(d)['settings']
-  self.assertEqual(settings(),{'undo_delay':60})
+  self.assertEqual(settings(),{'undo_delay':60,'appearance':{}})
   for n in (0,15,300):
-   self.assertEqual(action(self.p,action='settings_save',undo_delay=n)['settings'],{'undo_delay':n})
-   self.assertEqual(settings(),{'undo_delay':n})
+   self.assertEqual(action(self.p,action='settings_save',undo_delay=n)['settings'],{'undo_delay':n,'appearance':{}})
+   self.assertEqual(settings(),{'undo_delay':n,'appearance':{}})
   for n in (-1,301,None,True,5.1,'30'):
    with self.assertRaisesRegex(db.ValidationError,'0 und 300'): action(self.p,action='settings_save',undo_delay=n)
-  self.assertEqual(settings(),{'undo_delay':300})
+  self.assertEqual(settings(),{'undo_delay':300,'appearance':{}})
  def test_adjust_qty_scope_and_soft_remove(self):
   action(self.p,action='catalog_set_store',article_id='abc',default_store='aldi')
   for store,day,qty in ((None,None,5),('lidl',None,8),('aldi','2026-12-09',11)):
@@ -306,6 +309,81 @@ class BackendTest(unittest.TestCase):
    self.assertEqual(db.get_state(d)['group_meta'],{})
   with self.assertRaisesRegex(db.ValidationError,'Artikelgruppe unbekannt'):
    action(self.p,action='catalog_save',article_id='abc',name='Tomaten',category='Phantom')
+ def test_partial_checkout_merges_undo_and_keeps_all_details(self):
+  action(self.p,action='add',article_id='abc',qty=7,store_override='dm',note='Einkauf',needed_on='2026-12-09',buy_from='2026-12-08')
+  before=self.rows()[1][-1]
+  split=action(self.p,action='complete_qty',id=before['id'],qty=2)
+  self.assertEqual(split['remaining_qty'],5)
+  self.assertNotEqual(split['completed_id'],before['id'])
+  open_row,purchased=({r['id']:r for r in self.rows()[1]}[i] for i in (before['id'],split['completed_id']))
+  self.assertEqual((open_row['qty'],open_row['complete'],purchased['qty'],purchased['complete'],purchased['trip_current']),(5,0,2,1,1))
+  self.assertTrue(purchased['bought_at'])
+  for f in ('store','article_id','name','position','buy_from','needed_on','note','source'):
+   self.assertEqual((open_row[f],purchased[f]),(before[f],before[f]))
+  action(self.p,action='undo',id=split['completed_id'])
+  self.assertEqual(self.rows()[1][-1],before)
+  full=action(self.p,action='complete_qty',id=before['id'],qty=7)
+  self.assertEqual((full['completed_id'],full['remaining_qty']),(before['id'],0))
+  with self.assertRaises(db.ValidationError): action(self.p,action='complete_qty',id=before['id'],qty=1)
+  action(self.p,action='undo',id=full['completed_id'])
+  self.assertEqual(self.rows()[1][-1],before)
+
+ def test_partial_checkout_undo_survives_closed_parent_and_limit(self):
+  action(self.p,action='add',article_id='abc',qty=9,note='nicht verlieren')
+  i=self.rows()[1][-1]['id']
+  purchased=action(self.p,action='complete_qty',id=i,qty=3)['completed_id']
+  action(self.p,action='complete',id=i)
+  action(self.p,action='undo',id=purchased)
+  rows={r['id']:r for r in self.rows()[1]}
+  self.assertEqual((rows[i]['qty'],rows[i]['complete'],rows[purchased]['qty'],rows[purchased]['complete'],rows[purchased]['note']),(6,1,3,0,'nicht verlieren'))
+  action(self.p,action='add',article_id='abc',qty=999,store_override='aldi')
+  i=self.rows()[1][-1]['id']
+  purchased=action(self.p,action='complete_qty',id=i,qty=2)['completed_id']
+  action(self.p,action='adjust_qty',article_id='abc',qty_delta=1,store_override='aldi')
+  action(self.p,action='undo',id=purchased)
+  rows={r['id']:r for r in self.rows()[1]}
+  self.assertEqual((rows[i]['qty'],rows[purchased]['qty'],rows[purchased]['complete']),(998,2,0))
+
+ def test_partial_checkout_rejects_bad_qty_and_serializes_stale_requests(self):
+  action(self.p,action='add',article_id='abc',qty=5)
+  i=self.rows()[1][-1]['id']
+  for amount in (True,0,-1,6,1000,1.5,'1',None):
+   with self.assertRaises(db.ValidationError): action(self.p,action='complete_qty',id=i,qty=amount)
+  ready=Barrier(2)
+  def claim():
+   ready.wait(timeout=5)
+   try: return action(self.p,action='complete_qty',id=i,qty=4)
+   except db.ValidationError: return None
+  with ThreadPoolExecutor(max_workers=2) as pool:
+   results=[pool.submit(claim) for _ in range(2)]
+   qty=[f.result(timeout=10) for f in results]
+  self.assertEqual(sum(r is not None for r in qty),1)
+  rows=[r for r in self.rows()[1] if r['source']=='alpha']
+  self.assertEqual(sum(r['qty'] for r in rows),5)
+  self.assertEqual(sum(r['qty'] for r in rows if r['complete']),4)
+  action(self.p,action='add',article_id='abc',qty=1,buy_from='2026-12-09')
+  with self.assertRaises(db.ValidationError): action(self.p,action='complete_qty',id=self.rows()[1][-1]['id'],qty=1)
+
+ def test_appearance_migration_validation_and_persistence(self):
+  with db.connect(self.p) as d:
+   d.execute('alter table alpha_settings drop column appearance')
+   d.execute('insert into alpha_settings values(1,17)')
+  db.migrate(self.p); db.migrate(self.p)
+  def settings():
+   with db.connect(self.p) as d: return db.get_state(d)['settings']
+  self.assertEqual(settings(),{'undo_delay':17,'appearance':{}})
+  data={'buttonColor':'#ff7700','textColor':'#AABBCC','badgeColor':'#000000','badgeTextColor':'#ffffff',
+        'storeColors':{'aldi':'#FF0000','egal':'#888888'},'storeIcons':{'aldi':'mdi:store','egal':'motif:ab-c'}}
+  action(self.p,action='settings_save',undo_delay=17,appearance=data)
+  self.assertEqual(settings()['appearance'],data)
+  action(self.p,action='settings_save',undo_delay=0)
+  for val in (None,[],{'other':'#ffffff'},{'buttonColor':'#888'},{'textColor':'transparent'},
+              {'storeColors':{'one':'#ffffff'}},{'storeIcons':{'aldi':'<img>'}},{'storeIcons':{'aldi':None}}):
+   with self.assertRaises(db.ValidationError): action(self.p,action='settings_save',undo_delay=30,appearance=val)
+  self.assertEqual(settings(),{'undo_delay':0,'appearance':data})
+  action(self.p,action='settings_save',undo_delay=0,appearance={})
+  self.assertEqual(settings()['appearance'],{})
+
  def test_checkout_and_undo_preserve_store(self):
   action(self.p,action='add',name='Freitext',store_override='dm')
   i=self.rows()[1][-1]['id']

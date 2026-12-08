@@ -29,3 +29,10 @@ Eine bereits manuell per YAML eingerichtete Alpha nicht zusätzlich per UI anleg
 Entwicklung und Verlauf liegen im separaten Gitea-Projekt. Änderungen werden in kleinen nachvollziehbaren Commits einschließlich technischer Dokumentation festgehalten. Für eine Veröffentlichung nur geprüfte Commits bzw. einen geprüften Release-Branch in dieses GitHub-Repo übernehmen. Private Instanzkonfiguration, Kataloge, Datenbanken, Sicherungen und Zugangsdaten gehören nicht ins Release. Der öffentliche Code steht unter der MIT-Lizenz.
 
 Vor einem Release: Python- und Frontendtests, Hassfest, Marketplace-Validierung sowie ein Test auf einer separaten Home-Assistant-Instanz; Manifestversion und Release-Tag abgleichen.
+
+### Katalog, Einkauf und Anpassung
+
+- In **Katalog bearbeiten** gibt es Löschen mit Warnung und Bestätigung. Nur leere Gruppen ohne Untergruppen sind löschbar. Bereits auf der Liste stehende oder gekaufte Positionen bleiben beim Löschen eines Katalogartikels erhalten.
+- **Im Laden** zeigt Artikelsymbole, Positionskommentare und Mengen. **Für später** ist eine eigene Schaltfläche. Termin links oben, Menge rechts oben. Mit **Alles** oder **Teilmenge** abhaken; der Rest bleibt offen. Nach einem Fehlgriff lässt sich auch die Teilmenge wieder öffnen.
+- Unter **Einstellungen** lassen sich Knopf-, Schrift-, Badge- und Badge-Schriftfarbe sowie Farben und Symbole pro Laden ändern. Ein leeres Feld verwendet den Standard. Für zusätzliche Symbole installiere das gewünschte Icon-Set selbst in Home Assistant und trage das Symbol als 'paket:name' ein. Verwende nur Symbole, die du nutzen darfst. Es werden keine externen Symbolpakete installiert, geladen oder mitgeliefert.
+- **Update** neben „Alpha“ führt direkt zum Eintrag von CNCB_beta im Marketplace der eigenen Instanz. Dort bestätigst du das Update aus dem veröffentlichten GitHub-Release. Vorabversionen müssen für das Repository aktiviert sein. Die Einkaufsliste installiert nichts automatisch.
