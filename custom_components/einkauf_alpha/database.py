@@ -12,6 +12,46 @@ CLEAR_SCHEMA = "create table if not exists alpha_clear_batches (batch_id text pr
 GROUP_SCHEMA = "create table if not exists catalog_group_meta (path text primary key, name text not null, icon text)"
 ORDER_SCHEMA = "create table if not exists catalog_display_order (path text primary key, items text not null)"
 
+# Archive completed purchases separately; receipt and price records are not exposed
+# in panel state and, for now, have no public import or price-editing action.
+HISTORY_SCHEMA = (
+ """create table if not exists purchase_history (
+  id text primary key, position integer not null,
+  article_id text references catalog(id) on delete set null,
+  name text not null, qty integer not null check(qty between 1 and 999),
+  bought_at text, store text, needed_on text, buy_from text, note text,
+  source text not null, split_parent_id text
+ )""",
+ "create index if not exists purchase_history_article_time on purchase_history(article_id,bought_at)",
+ """create table if not exists purchase_receipts (
+  id text primary key, fingerprint text not null unique
+  check(length(fingerprint)=64 and fingerprint not glob '*[^0-9a-f]*'),
+  merchant text not null, purchased_on text not null,
+  currency text not null check(currency glob '[A-Z][A-Z][A-Z]'),
+  imported_at text not null
+ )""",
+ """create table if not exists purchase_receipt_lines (
+  id text primary key,
+  receipt_id text not null references purchase_receipts(id) on delete cascade,
+  line_no integer not null check(typeof(line_no)='integer' and line_no>0),
+  label text not null, barcode text,
+  article_id text references catalog(id) on delete set null,
+  quantity_milli integer check(quantity_milli is null or (typeof(quantity_milli)='integer' and quantity_milli<>0)),
+  total_minor integer check(total_minor is null or typeof(total_minor)='integer'),
+  unique(receipt_id,line_no)
+ )""",
+ """create table if not exists article_price_history (
+  id text primary key,
+  article_id text references catalog(id) on delete set null,
+  article_name text not null,
+  merchant text, price_on text not null, unit text not null,
+  currency text not null check(currency glob '[A-Z][A-Z][A-Z]'),
+  unit_price_1e4 integer not null check(typeof(unit_price_1e4)='integer' and unit_price_1e4>=0),
+  receipt_line_id text unique references purchase_receipt_lines(id) on delete set null
+ )""",
+ "create index if not exists article_price_history_article_date on article_price_history(article_id,price_on)"
+)
+
 SCHEMA="""
 pragma foreign_keys=on;
 create table if not exists catalog (
@@ -31,7 +71,7 @@ create table if not exists shopping (
  complete integer not null default 0 check(complete in (0,1)), bought_at text,
  needed_on text, buy_from text, note text, source text not null, store text check(store in ('aldi','lidl','bauer','dm')), clear_batch text, qty_removed_at text, trip_current integer not null default 0 check(trip_current in (0,1)), split_parent_id text
 );
-""" + SETTINGS_SCHEMA + ';' + CLEAR_SCHEMA + ';' + GROUP_SCHEMA + ';' + ORDER_SCHEMA + ';'
+""" + SETTINGS_SCHEMA + ';' + CLEAR_SCHEMA + ';' + GROUP_SCHEMA + ';' + ORDER_SCHEMA + ';' + ';'.join(HISTORY_SCHEMA) + ';'
 def key(x): return unicodedata.normalize("NFC",x).strip().casefold()
 def aid(x): return uuid.uuid5(uuid.NAMESPACE_URL,'einkaufsliste-alpha:'+key(x)).hex
 @contextmanager
@@ -66,6 +106,19 @@ def migrate(p):
    if column not in {r[1] for r in d.execute(f"pragma table_info({table})")}:
     d.execute(f"alter table {table} add column {column} {definition}")
   d.execute("create index if not exists alpha_clear_lookup on shopping(clear_batch) where clear_batch is not null")
+  for statement in HISTORY_SCHEMA: d.execute(statement)
+  archive_purchases(d, "trip_current=0")
+
+
+def archive_purchases(d, condition, args=()):
+ """Move the identical selection in one transaction, retaining original IDs."""
+ fields="id, position, article_id, name, qty, bought_at, store, needed_on, buy_from, note, source, split_parent_id"
+ eligible="complete=1 and clear_batch is null and qty_removed_at is null and "+condition
+ copied=d.execute("insert into purchase_history("+fields+") select "+fields+" from shopping where "+eligible,args).rowcount
+ removed=d.execute("delete from shopping where "+eligible,args).rowcount
+ if copied!=removed: raise sqlite3.IntegrityError("Purchase archive count mismatch")
+ return removed
+
 
 def checked_store(value):
  if value is not None and (not isinstance(value,str) or value not in STORES):
@@ -520,7 +573,8 @@ def change(d, q, *, today=None, reference=None):
   scope=q.get("scope")
   if scope not in ("all","egal",*STORES): raise ValidationError("Ungültiger Listenfilter.")
   cond,args=("",()) if scope=="all" else (" and store is null",()) if scope=="egal" else (" and (store=? or store is null)",(scope,))
-  count=d.execute("update shopping set trip_current=0 where trip_current=1 and complete=1 and clear_batch is null and qty_removed_at is null"+cond,args).rowcount
+  d.execute("begin immediate")
+  count=archive_purchases(d,"trip_current=1"+cond,args)
   return {"ok":True,"count":count}
  elif route=="undo_clear":
   i=q.get("batch_id")

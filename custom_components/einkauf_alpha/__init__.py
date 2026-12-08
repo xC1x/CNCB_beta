@@ -20,7 +20,7 @@ _LOGGER = logging.getLogger(__name__)
 # Use a dedicated route: legacy YAML installations may already own /einkauf-alpha.
 _PANEL = "einkauf-alpha-app"
 _PANEL_ASSET = "/api/einkauf_alpha/panel.js"
-_PANEL_VERSION = "1.1.6"
+_PANEL_VERSION = "1.1.7"
 _SETUP = f"{DOMAIN}_setup"
 CONFIG_SCHEMA = vol.Schema({vol.Optional(DOMAIN): vol.Schema({
     vol.Optional("api_url"): cv.string,

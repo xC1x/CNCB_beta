@@ -91,7 +91,10 @@ class BackendTest(unittest.TestCase):
   db.migrate(self.p); db.migrate(self.p)
   after=self.rows()
   self.assertEqual(after[0],[dict(before[0][0],default_store=None,catalog_edited=0)])
-  self.assertEqual(after[1],[dict(before[1][0],store=None,clear_batch=None,qty_removed_at=None,split_parent_id=None)])
+  self.assertEqual(after[1],[])
+  with db.connect(self.p) as d:
+   row=d.execute("select id,name,qty,bought_at,source from purchase_history").fetchall()
+   self.assertEqual([tuple(x) for x in row],[('historic','Tomaten alt',5,None,'import')])
   self.assertEqual(after[2],before[2])
  def test_group_labels_order_and_icons_preserve_references(self):
   before=self.rows()
@@ -103,8 +106,9 @@ class BackendTest(unittest.TestCase):
   action(self.p,action='catalog_group_save',path='Gemuese / Frisch',name='Frischware',icon=None)
   action(self.p,action='catalog_group_save',path='Gemuese / Frisch',name='Frisches',icon=None)
   action(self.p,action='catalog_order_save',path='Gemuese / Frisch',items=['g:Pilze','a:abc'])
-  self.assertEqual(self.rows(),before)
+  self.assertEqual(self.rows(),(before[0],[],before[2]))
   with db.connect(self.p) as d:
+   self.assertEqual(d.execute('select count(*) from purchase_history').fetchone()[0],1)
    out=db.get_state(d)
   self.assertEqual(out['group_meta']['Gemuese'],{'name':'Gemüse','icon':'motif:4b-a'})
   self.assertEqual(out['group_meta']['Gemuese / Frisch']['name'],'Frisches')
@@ -456,11 +460,37 @@ class BackendTest(unittest.TestCase):
   self.assertEqual(action(self.p,action='clear_done',scope='aldi')['count'],2)
   rows={r['id']:r for r in self.rows()[1]}
   self.assertEqual(rows[ids['lidl']]['trip_current'],1)
-  for i in ('historic',ids['aldi'],ids[None]):
-   self.assertTrue(rows[i]['complete']);self.assertEqual(rows[i]['trip_current'],0)
+  self.assertIn('historic',rows) # inherited hidden purchase before migration
+  self.assertNotIn(ids['aldi'],rows);self.assertNotIn(ids[None],rows)
+  with db.connect(self.p) as d:
+   history=d.execute("select id,name,qty,bought_at,store from purchase_history order by store").fetchall()
+   self.assertEqual([(r["id"],r["name"],r["qty"],r["store"]) for r in history],
+                    [(ids[None],"Tomaten",1,None),(ids['aldi'],"Tomaten",1,'aldi')])
+   self.assertTrue(all(r["bought_at"] for r in history))
+   self.assertNotIn('purchase_history',db.get_state(d))
+  self.assertEqual(action(self.p,action='clear_done',scope='aldi')['count'],0)
   self.assertEqual(sum(r['complete']==0 for r in rows.values()),1)
   action(self.p,action='undo',id=ids['lidl'])
   self.assertEqual(sum(r['trip_current'] for r in self.rows()[1]),0)
+
+
+ def test_receipt_and_price_schema_preserves_catalog_and_history(self):
+  with db.connect(self.p) as d:
+   d.execute("insert into purchase_receipts values(?,?,?,?,?,?)",("b1","a"*64,"Bauer","2026-12-07","EUR","2026-12-08T10:00:00Z"))
+   with self.assertRaises(db.sqlite3.IntegrityError):
+    d.execute("insert into purchase_receipts values(?,?,?,?,?,?)",("b2","a"*64,"Bauer","2026-12-07","EUR","2026-12-08T10:00:00Z"))
+   d.execute("insert into purchase_receipt_lines values(?,?,?,?,?,?,?,?)",("l1","b1",1,"Tomaten","0123456789012","abc",1250,249))
+   d.execute("insert into article_price_history values(?,?,?,?,?,?,?,?,?)",("p1","abc","Tomaten","Bauer","2026-12-07","kg","EUR",19920,"l1"))
+   d.execute("insert into article_price_history values(?,?,?,?,?,?,?,?,?)",("p2","abc","Tomaten","Bauer","2026-12-08","kg","EUR",24900,None))
+   with self.assertRaises(db.sqlite3.IntegrityError):
+    d.execute("insert into article_price_history values(?,?,?,?,?,?,?,?,?)",("bad","abc","Tomaten",None,"2026-12-08","kg","EUR",1.992,None))
+   d.execute("delete from aliases where article_id='abc'")
+   d.execute("update shopping set article_id=null where article_id='abc'")
+   d.execute("delete from catalog where id='abc'")
+   prices=d.execute("select article_id,article_name,unit_price_1e4 from article_price_history order by price_on").fetchall()
+   self.assertEqual([tuple(r) for r in prices],[(None,"Tomaten",19920),(None,"Tomaten",24900)])
+   self.assertIsNone(d.execute("select article_id from purchase_receipt_lines").fetchone()[0])
+   self.assertEqual(d.execute("pragma integrity_check").fetchone()[0],"ok")
 
 
 if __name__=='__main__':

@@ -36,3 +36,16 @@ Vor einem Release: Python- und Frontendtests, Hassfest, Marketplace-Validierung 
 - **Im Laden** zeigt Artikelsymbole, Positionskommentare und Mengen. **Für später** zeigt die geplanten Termine. Datum antippen, um dessen Liste zu öffnen. **Liste leeren** betrifft dort nur diesen Termin; **Zurück zum aktuellen Einkauf** führt zurück. Im aktuellen Einkauf kannst du mit dem Häkchen alles oder mit dem Teilmengen-Knopf einen Teil abhaken. Nach einem Fehlgriff lässt sich auch die Teilmenge wieder öffnen.
 - Unter **Einstellungen** lassen sich Knopf-, Schrift-, Badge- und Badge-Schriftfarbe sowie Farben und Symbole pro Laden ändern. Ein leeres Feld verwendet den Standard. Für zusätzliche Symbole installiere das gewünschte Icon-Set selbst in Home Assistant und trage das Symbol als 'paket:name' ein. Verwende nur Symbole, die du nutzen darfst. Es werden keine externen Symbolpakete installiert, geladen oder mitgeliefert.
 - **Update** neben der Versionsnummer öffnet, wenn verfügbar, direkt den nativen HA-Update-Dialog für CNCB_beta. Ansonsten öffnet es den Repository-Eintrag im Marketplace. Die vollständige Versionsnummer im Panel entspricht dem GitHub-Release; du bestätigst das Update selbst. Für reguläre Releases müssen Vorabversionen nicht aktiviert werden. Die Einkaufsliste installiert nichts automatisch.
+
+
+### Einkaufshistorie und Preise
+„Liste leeren“ unter **Schon gekauft** verschiebt diese Positionen in die lokale
+Historie. Sie bleiben erhalten, werden aber nicht mit jeder Aktualisierung an
+das Panel übertragen. Alte, bereits ausgeblendete Käufe werden einmalig
+übernommen. Die Änderung betrifft keine offenen oder geplanten Positionen.
+
+Die Datenbank unterstützt getrennte Preisbeobachtungen je Artikel, Laden,
+Datum, Einheit und Währung sowie verknüpfbare Bonpositionen. Preise werden
+als Ganzzahlen mit vier Nachkommastellen gespeichert. Ein Beleg-Fingerabdruck
+verhindert doppelte Imports. Die Oberfläche und OCR-Anbindung folgen separat;
+aktuell werden keine Bons gelesen, Bilder gespeichert oder Preise eingetragen.

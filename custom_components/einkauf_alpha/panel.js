@@ -647,8 +647,8 @@ class EinkaufAlphaPanel extends HTMLElement {
   }
   clearPurchased(){
     const scope=this.listScope();
-    const f=this.form('Gekaufte Artikel ausblenden?','Liste leeren');
-    f.f.append(this.el('p','Nur die angezeigten Artikel des aktuellen Einkaufs werden ausgeblendet. Offene Artikel bleiben stehen.'));
+    const f=this.form('Gekaufte Artikel archivieren?','Liste leeren');
+    f.f.append(this.el('p','Die gekauften Artikel für diesen Filter wandern in die Historie. Offene und geplante Artikel bleiben stehen.'));
     f.save(()=>({action:'clear_done',scope}));f.show();
   }
   get undoSeconds(){const s=this.state?.settings?.undo_delay;return Number.isInteger(s)&&s>=0&&s<=300?s:60;}

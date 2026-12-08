@@ -1,5 +1,9 @@
 # Versionsverlauf
 
+## 1.1.7
+- Abgeschlossene Einkäufe werden beim Leeren von „Schon gekauft“ in eine getrennte Historie verschoben. Früher ausgeblendete Käufe wandern bei der Migration ebenfalls ins Archiv.
+- Datenbankgrundlage für Preisverlauf, Kassenbons und Bonpositionen. Noch keine Preis-Eingabemaske, automatische Artikelanlage oder OCR.
+
 ## 1.1.6
 - „Für später“ öffnet eine chronologische Terminübersicht. Tippen auf ein Datum zeigt genau den Einkauf für diesen Termin, unabhängig vom zuletzt gewählten Laden.
 - „Liste leeren“ entfernt nach Bestätigung nur die geplanten Positionen des gewählten Datums und lässt sich rückgängig machen. Ein eigener Knopf führt zum aktuellen Einkauf.
