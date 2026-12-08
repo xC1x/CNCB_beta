@@ -1,5 +1,8 @@
 # Versionsverlauf
 
+## 1.1.3
+- Die Marketplace-Alpha bekommt einen eigenen Seitenleisten-Eintrag. Ein altes YAML-Panel kann sie damit nicht mehr verdecken. Listen und Katalog bleiben erhalten.
+
 ## 1.1.2
 - Die eingestellte Schriftfarbe gilt auch auf Kacheln mit Mengen-Badge. Ausgewählte Knöpfe berücksichtigen ebenfalls die gewählte Knopffarbe; eine eigene Ladenfarbe hat weiter Vorrang.
 

@@ -851,4 +851,4 @@ class EinkaufAlphaPanel extends HTMLElement {
     f.save(()=>{const canonical=[];for(const part of [category.value,...subgroup.value.split('/')].map(x=>x.trim()).filter(Boolean)){const match=this.catalogEntries(canonical).find(a=>a.group&&(this.norm(a.name)===this.norm(part)||this.norm(a.key)===this.norm(part)));canonical.push(match?.key||part);}const data={action:'catalog_save',name:name.value,category:canonical[0]||category.value,subgroup:canonical.slice(1).join(' / ')||null,icon:icon.value,default_store:store.value||null};if(a){data.article_id=a.id;if(icon.value===null&&!a.icon)delete data.icon;}return data;},a?undefined:this.groupIconConfirmation(f,category,subgroup));f.show();
   }
 }
-if(!customElements.get('einkauf-alpha-panel'))customElements.define('einkauf-alpha-panel',EinkaufAlphaPanel);
+if(!customElements.get('cncb-einkauf-alpha-panel'))customElements.define('cncb-einkauf-alpha-panel',EinkaufAlphaPanel);

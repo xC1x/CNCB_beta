@@ -10,7 +10,7 @@ Voraussetzung: Home Assistant ab 2026.11 und Administratorzugriff.
 
 1. [CNCB Beta im Marketplace öffnen](https://my.home-assistant.io/redirect/marketplace_repository/?owner=xC1x&repository=CNCB_beta&category=integration). Beim ersten Mal das benutzerdefinierte Repository hinzufügen.
 2. **Installieren**. Danach unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** „Einkaufsliste Alpha“ auswählen oder [Einrichtung öffnen](https://my.home-assistant.io/redirect/config_flow_start/?domain=einkauf_alpha).
-3. **Bestätigen**. Anschließend links **Einkaufsliste Alpha** öffnen. Unter **Katalog bearbeiten** zuerst eine Gruppe und dann einen Artikel anlegen, oder direkt **+ Freitext** verwenden.
+3. **Bestätigen**. Anschließend links **Einkaufsliste Alpha (Marketplace)** öffnen. Ein eventuell vorhandener älterer Seitenleisten-Eintrag ist davon getrennt und wird nicht überschrieben. Unter **Katalog bearbeiten** zuerst eine Gruppe und dann einen Artikel anlegen, oder direkt **+ Freitext** verwenden.
 
 Kein Kopieren von Dateien, kein YAML-Eintrag und keine zusätzlichen Zugangsdaten für die lokale Liste. Dieser Weg ist für eine **frische Instanz ohne vorhandene Alpha** gedacht. Home Assistant kann bei Updates oder einer bisherigen Installation einen Neustart verlangen. Der Installationslink funktioniert, sobald im Zielrepo eine Version herunterladbar ist. In der Marketplace-Suche erscheint das Projekt erst nach Aufnahme in den Katalog.
 

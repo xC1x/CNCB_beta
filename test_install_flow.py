@@ -67,11 +67,12 @@ class TestUISetup(unittest.IsolatedAsyncioTestCase):
         flow.hass.data[DOMAIN] = object()
         self.assertEqual(await flow.async_step_user(), ("abort", "already_configured"))
 
-    async def test_actual_sqlite_panel_registration_and_reload(self):
+    async def test_actual_sqlite_panel_registration_and_reload_with_legacy_panel(self):
         with TemporaryDirectory() as temp:
             path = Path(temp)
             (path / ".storage").mkdir()
-            state = {"routes": [], "panels": {}, "commands": []}
+            old_panel = {"module_url": "/local/legacy-shopping.js"}
+            state = {"routes": [], "panels": {"einkauf-alpha": old_panel}, "commands": []}
 
             async def routes(configs):
                 state["routes"].extend(configs)
@@ -85,8 +86,8 @@ class TestUISetup(unittest.IsolatedAsyncioTestCase):
             hass = SimpleNamespace(data={}, config=SimpleNamespace(path=lambda *parts: str(path.joinpath(*parts))),
                 async_add_executor_job=job, http=SimpleNamespace(async_register_static_paths=routes))
             fake = {
-                "DOMAIN": DOMAIN, "_SETUP": STORE, "_PANEL": "einkauf-alpha", "_PANEL_ASSET": "/api/einkauf_alpha/panel.js",
-                "_PANEL_VERSION": "1.1.2",
+                "DOMAIN": DOMAIN, "_SETUP": STORE, "_PANEL": "einkauf-alpha-app", "_PANEL_ASSET": "/api/einkauf_alpha/panel.js",
+                "_PANEL_VERSION": "1.1.3",
                 "__file__": str(COMPONENT / "__init__.py"), "Path": Path, "sqlite3": sqlite3, "Lock": asyncio.Lock,
                 "ConfigEntryNotReady": RuntimeError, "_LOGGER": SimpleNamespace(error=lambda *_: None),
                 "panel_custom": SimpleNamespace(async_register_panel=panel), "StaticPathConfig": lambda *p: p,
@@ -101,19 +102,23 @@ class TestUISetup(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(await env["async_setup"](hass, {}))
             self.assertFalse(db_path.exists())
             self.assertTrue(await env["async_setup_entry"](hass, object()))
-            self.assertTrue(state["panels"]["einkauf-alpha"]["require_admin"])
-            self.assertTrue(state["panels"]["einkauf-alpha"]["module_url"].endswith("?v=1.1.2"))
-            self.assertEqual(state["panels"]["einkauf-alpha"]["config"]["version"],"1.1.2")
+            self.assertTrue(state["panels"]["einkauf-alpha-app"]["require_admin"])
+            self.assertTrue(state["panels"]["einkauf-alpha-app"]["module_url"].endswith("?v=1.1.3"))
+            self.assertEqual(state["panels"]["einkauf-alpha-app"]["config"]["version"],"1.1.3")
+            self.assertEqual(state["panels"]["einkauf-alpha"], old_panel)
+            self.assertEqual(state["panels"]["einkauf-alpha-app"]["webcomponent_name"], "cncb-einkauf-alpha-panel")
             self.assertEqual(len(state["routes"]), 1)
             self.assertEqual(state["commands"], ["state", "change"])
             local = hass.data[DOMAIN][0]
             local._change({"action": "catalog_group_save", "path": "Test", "name": "Test"})
             self.assertFalse(await env["async_setup_entry"](hass, object()))
             self.assertTrue(await env["async_unload_entry"](hass, object()))
-            self.assertFalse(state["panels"])
+            self.assertEqual(state["panels"], {"einkauf-alpha": old_panel})
             self.assertTrue(db_path.exists())
             self.assertTrue(await env["async_setup_entry"](hass, object()))
             self.assertIn("Test", hass.data[DOMAIN][0]._state()["group_meta"])
+            self.assertEqual(state["panels"]["einkauf-alpha"], old_panel)
+            self.assertEqual(state["panels"]["einkauf-alpha-app"]["webcomponent_name"], "cncb-einkauf-alpha-panel")
             self.assertEqual(len(state["routes"]), 1)
             self.assertEqual(state["commands"], ["state", "change"])
 
