@@ -1,6 +1,6 @@
 # Versionsverlauf
 
-## In Entwicklung
+## 1.1.0-alpha.4
 - Beim Anlegen eines Artikels werden fehlende Gruppen und Untergruppen automatisch angelegt. Bestehende Namen und Symbole bleiben unverändert. Vor der Anlage werden passende Symbole vorgeschlagen; Speichern ohne Symbol ist möglich.
 - Standardanzeige, Suche und Vorschläge nutzen Home-Assistant-MDI. Bereits gespeicherte private Motive bleiben sichtbar.
 - Herkunft und Lizenzen der mitgelieferten und eingebundenen Symbole dokumentiert.
