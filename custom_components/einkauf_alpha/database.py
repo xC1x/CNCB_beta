@@ -118,9 +118,36 @@ def catalog_order_save(d,q):
  if len(items)!=len(set(items)): raise ValidationError("Reihenfolge enthält doppelte Einträge.")
  d.execute("insert into catalog_display_order values(?,?) on conflict(path) do update set items=excluded.items",(path,json.dumps(items,ensure_ascii=False)))
 
-def catalog_save(d,q):
- item=q.get("article_id")
- name=clean_str(q.get("name"),120,"Artikelname")
+def plan_new_article_groups(d, category, subgroup):
+ """Reuse existing paths (including renamed groups) and plan missing levels without writing."""
+ groups={}
+ def register(path, label=None):
+  parent=()
+  for part in path.split(" / "):
+   parent=(*parent,part)
+   groups.setdefault(parent,part)
+  if label is not None:
+   groups[parent]=label
+ for cat,sub in d.execute("select distinct category,subgroup from catalog"):
+  register(cat + (" / "+sub if sub else ""))
+ for path,label in d.execute("select path,name from catalog_group_meta"):
+  register(path,label)
+ parent=()
+ missing=[]
+ for label in [category,*(subgroup.split(" / ") if subgroup else [])]:
+  siblings=sorted(g for g in groups if g[:-1]==parent)
+  existing=next((g for g in siblings if key(g[-1])==key(label)),None)
+  if existing is None:
+   existing=next((g for g in siblings if key(groups[g])==key(label)),None)
+  if existing is None:
+   existing=(*parent,label)
+   path=group_path(" / ".join(existing))
+   missing.append({"path":path,"name":label})
+   groups[existing]=label
+  parent=existing
+ return parent[0]," / ".join(parent[1:]) or None,missing
+
+def article_group_input(q):
  category=clean_str(q.get("category"),240,"Artikelgruppe")
  explicit_sub=q.get("subgroup")
  category_parts=category.split("/")
@@ -132,11 +159,24 @@ def catalog_save(d,q):
   q={**q,"subgroup":combined_path}
  else:
   category=clean_str(category,80,"Artikelgruppe")
+ return category,q
+
+
+def preview_article_groups(d,q):
+ category,q=article_group_input(q)
+ _,_,missing=plan_new_article_groups(d,category,valid_path(q.get("subgroup")))
+ return {"missing_groups":missing}
+
+def catalog_save(d,q):
+ item=q.get("article_id")
+ name=clean_str(q.get("name"),120,"Artikelname")
+ category,q=article_group_input(q)
  d.execute("begin immediate")
  prior=None if item is None else d.execute("select * from catalog where id=?",(item,)).fetchone()
  if item is not None and prior is None: raise ValidationError("Artikel unbekannt.")
- category=next((x[0] for x in d.execute("select category from catalog union select path from catalog_group_meta where instr(path,' / ')=0 order by category") if key(x[0])==key(category)),None)
- if category is None: raise ValidationError("Artikelgruppe unbekannt. Bitte eine vorhandene Gruppe auswählen.")
+ if prior:
+  category=next((x[0] for x in d.execute("select category from catalog union select path from catalog_group_meta where instr(path,' / ')=0 order by category") if key(x[0])==key(category)),None)
+  if category is None: raise ValidationError("Artikelgruppe unbekannt. Bitte eine vorhandene Gruppe auswählen.")
  sub=valid_path(q["subgroup"]) if "subgroup" in q else prior["subgroup"] if prior and prior["category"]==category else None
  icon=valid_icon(q["icon"]) if "icon" in q else prior["icon"] if prior else None
  store=checked_store(q["default_store"]) if "default_store" in q else prior["default_store"] if prior else None
@@ -148,6 +188,14 @@ def catalog_save(d,q):
   d.execute("update catalog set name=?,name_key=?,category=?,subgroup=?,icon=?,default_store=?,catalog_edited=? where id=?",
    (name,name_key,category,sub,icon,store,edited,item))
  else:
+  category,sub,missing=plan_new_article_groups(d,category,sub)
+  choices=q.get("group_icons",{})
+  if not isinstance(choices,dict) or len(choices)>7:
+   raise ValidationError("Ungültige Symbolauswahl für Artikelgruppen.")
+  choices={group_path(path):valid_icon(value) for path,value in choices.items()}
+  for group in missing:
+   d.execute("insert into catalog_group_meta(path,name,icon) values(?,?,?)",
+    (group["path"],group["name"],choices.get(group["path"])))
   d.execute("""insert into catalog(id,name,name_key,category,subgroup,position,icon,default_store,catalog_edited)
     values(?,?,?,?,?,(select coalesce(max(position),0)+1 from catalog),?,?,1)""",
    (uuid.uuid4().hex,name,name_key,category,sub,icon,store))
@@ -292,6 +340,8 @@ def adjust_qty(d,q,today):
 
 def change(d, q, *, today=None):
  route=q.get("action")
+ if route=="catalog_group_preview":
+  return preview_article_groups(d,q)
  if route in ("adjust_qty","reset_qty"):
   return adjust_qty(d,q,today)
  elif route=="catalog_group_save":

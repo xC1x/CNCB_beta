@@ -17,7 +17,7 @@ vm.runInContext(fs.readFileSync(path.join(__dirname,'custom_components','einkauf
 const list=(p)=>[p,...p.children.flatMap(list)];
 const button=(p,n)=>list(p).find(x=>x.tag==='button'&&(x.textContent===n||x.attrs['aria-label']===n));
 function setup(){
- const p=new env.Panel();p.draw=()=>{};p.logs=[];p.change=async x=>{p.logs.push(JSON.parse(JSON.stringify(x)));return true;};
+ const p=new env.Panel();p.draw=()=>{};p.previewArticleGroups=async()=>[];p.logs=[];p.change=async x=>{p.logs.push(JSON.parse(JSON.stringify(x)));return true;};
  p.state={catalog:[{id:'m',name:'Moehren',category:'Gemüse',position:1,default_store:'aldi'},{id:'t',name:'Toast',category:'Backwaren',position:2}],shopping:[{id:'e',name:'Allgemein',qty:1,complete:false,store:null},{id:'a',name:'Nur Aldi',qty:1,complete:false,store:'aldi'},{id:'l',name:'Nur Lidl',qty:1,complete:false,store:'lidl'}]};
  p.reference={articles:{Moehren:{icon:'mdi:carrot',path:['Gemüse','Wurzeln','Möhren']}},groups:{}};
  return p;
@@ -205,4 +205,28 @@ test('Signal stoesst sofortiges Nachladen an',async()=>{
  p.resumeSync=async()=>received++;
  p._hass={connection:{subscribeEvents:async(fn,name)=>{assert.equal(name,'einkauf_alpha_updated');callback=fn;return async()=>{};}}};
  await p.subscribeSync();callback();assert.equal(received,1);
+});
+
+test('Neue Gruppe fragt einmal nach dem Symbol und speichert Artikel und Symbol zusammen',async()=>{
+ const p=setup();p.page='edit';
+ p.previewArticleGroups=async()=>[{path:'Getränke',name:'Getränke'}];
+ p.edit(null);const d=p.shadowRoot.querySelector('dialog'),f=d.children[0];
+ const fields=list(f).filter(x=>x.tag==='input');
+ fields[0].value='Bier';fields[1].value='Getränke';
+ await f.onsubmit({preventDefault(){}});
+ assert.equal(p.logs.length,0);assert.equal(d.open,true);
+ const box=list(f).find(x=>x.tag==='section'&&!x.hidden);assert.ok(box);
+ const pick=button(box,'Bierflasche');assert.ok(pick,JSON.stringify(list(box).filter(x=>x.tag==='button').map(x=>[x.textContent,x.attrs['aria-label']])));pick.onclick();
+ await f.onsubmit({preventDefault(){}});
+ assert.equal(p.logs.length,1);assert.deepEqual(p.logs[0].group_icons,{'Getränke':p.iconChoices().find(x=>x.name==='Bierflasche').icon});
+ assert.equal(d.open,false);
+});
+test('Mehrere neue Ebenen sind ohne Symbol in einem Schritt speicherbar',async()=>{
+ const p=setup();p.previewArticleGroups=async()=>[{path:'Neue',name:'Neue'},{path:'Neue / Untergruppe',name:'Untergruppe'}];
+ p.edit(null);const d=p.shadowRoot.querySelector('dialog'),f=d.children[0];
+ const fields=list(f).filter(x=>x.tag==='input');
+ fields[0].value='Artikel';fields[1].value='Neue';fields[2].value='Untergruppe';
+ await f.onsubmit({preventDefault(){}});assert.equal(p.logs.length,0);
+ await f.onsubmit({preventDefault(){}});
+ assert.deepEqual(p.logs[0].group_icons,{Neue:null,'Neue / Untergruppe':null});
 });

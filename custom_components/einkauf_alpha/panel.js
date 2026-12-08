@@ -539,11 +539,16 @@ class EinkaufAlphaPanel extends HTMLElement {
     const field=(label,elem,where=f)=>{let l=this.el('label',label);l.append(elem);where.append(l);return elem;};
     const input=(label,type,value='',where=f)=>{const i=this.el('input');i.type=type;i.value=value;return field(label,i,where);};
     const show=()=>{f.append(status,foot);dialog.className=['Artikel bearbeiten','Neuer Artikel','Gruppe bearbeiten','Neue Gruppe','Anordnung bearbeiten'].includes(title)?'wide-editor':'';dialog.append(f);dialog.showModal();};
-    const save=(fn)=>{f.onsubmit=async e=>{e.preventDefault();submit.disabled=true;
-      try{if(await this.change(fn())){dialog.close();this.draw();} else status.textContent=this.error||'Nicht gespeichert.';}
+    const save=(fn,beforeSave)=>{f.onsubmit=async e=>{e.preventDefault();submit.disabled=true;status.textContent='';
+      try{
+        const data=beforeSave?await beforeSave(fn()):fn();
+        if(data===null)return;
+        if(await this.change(data)){dialog.close();this.draw();}
+        else status.textContent=this.error||'Nicht gespeichert.';
+      }catch(err){status.textContent=err?.message||'Nicht gespeichert.';}
       finally{submit.disabled=false;}
     };};
-    return {f,field,input,show,save};
+    return {f,field,input,show,save,submit,dialog};
   }
   add(a){
     const f=this.form(a?a.name:'Artikel hinzufügen','Hinzufügen');
@@ -600,6 +605,43 @@ class EinkaufAlphaPanel extends HTMLElement {
     f.save(()=>({action:'catalog_order_save',path:path.join(' / '),items:entries.map(a=>this.orderId(a))}));
     f.show();
   }
+  async previewArticleGroups(data){
+    const reply=await this._hass.callWS({type:'einkauf_alpha/change',data:{action:'catalog_group_preview',category:data.category,subgroup:data.subgroup}});
+    if(!Array.isArray(reply?.missing_groups))throw new Error('Gruppen konnten nicht geprüft werden.');
+    return reply.missing_groups;
+  }
+  groupIconConfirmation(f,category,subgroup){
+    const panel=this.el('section'); panel.hidden=true; f.f.append(panel);
+    let shown=null, pickers=new Map();
+    const clear=()=>{shown=null;panel.hidden=true;panel.replaceChildren();f.submit.textContent='Speichern';};
+    category.addEventListener('input',clear);subgroup.addEventListener('input',clear);
+    return async data=>{
+      const before=[category.value,subgroup.value];
+      const groups=await this.previewArticleGroups(data);
+      if(!f.dialog.open||before[0]!==category.value||before[1]!==subgroup.value)return null;
+      if(!groups.length){clear();return data;}
+      const signature=JSON.stringify(groups.map(g=>g.path));
+      if(shown!==signature){
+        const previous=pickers;
+        pickers=new Map();
+        panel.hidden=false;panel.replaceChildren();
+        const title=this.el('h3',groups.length===1?'Neue Gruppe: Symbol auswählen':'Neue Gruppen: Symbole auswählen');
+        title.tabIndex=-1;
+        panel.append(title,this.el('p','Wähle passende Symbole oder speichere ohne Symbol.'));
+        for(const group of groups){
+          const box=this.el('div');
+          box.append(this.el('h4',group.path));panel.append(box);
+          const picker=this.iconPicker({f:box},{group:true,icon:previous.get(group.path)?.value||null},[
+            {value:[group.name,data.name].join(" ")},{value:group.path}
+          ]);
+          pickers.set(group.path,picker);
+        }
+        shown=signature;f.submit.textContent='Artikel und Gruppen speichern';title.focus();
+        return null;
+      }
+      return {...data,group_icons:Object.fromEntries([...pickers].map(([path,picker])=>[path,picker.value]))};
+    };
+  }
   edit(a){
     const f=this.form(a?'Artikel bearbeiten':'Neuer Artikel','Speichern');
     const name=f.input('Artikelname','text',a?.name||'');name.required=true;name.maxLength=120;
@@ -612,7 +654,7 @@ class EinkaufAlphaPanel extends HTMLElement {
     const children=Array.from(f.f.children).slice(1);for(const node of children)fields.append(node);
     f.f.replaceChildren(f.f.children[0],editor);editor.append(fields,stores);
     const store=this.editorStores(fields,stores,a);
-    f.save(()=>{const canonical=[];for(const part of [category.value,...subgroup.value.split('/')].map(x=>x.trim()).filter(Boolean)){const match=this.catalogEntries(canonical).find(a=>a.group&&(this.norm(a.name)===this.norm(part)||this.norm(a.key)===this.norm(part)));canonical.push(match?.key||part);}const data={action:'catalog_save',name:name.value,category:canonical[0]||category.value,subgroup:canonical.slice(1).join(' / ')||null,icon:icon.value,default_store:store.value||null};if(a){data.article_id=a.id;if(icon.value===null&&!a.icon)delete data.icon;}return data;});f.show();
+    f.save(()=>{const canonical=[];for(const part of [category.value,...subgroup.value.split('/')].map(x=>x.trim()).filter(Boolean)){const match=this.catalogEntries(canonical).find(a=>a.group&&(this.norm(a.name)===this.norm(part)||this.norm(a.key)===this.norm(part)));canonical.push(match?.key||part);}const data={action:'catalog_save',name:name.value,category:canonical[0]||category.value,subgroup:canonical.slice(1).join(' / ')||null,icon:icon.value,default_store:store.value||null};if(a){data.article_id=a.id;if(icon.value===null&&!a.icon)delete data.icon;}return data;},a?undefined:this.groupIconConfirmation(f,category,subgroup));f.show();
   }
 }
 if(!customElements.get('einkauf-alpha-panel'))customElements.define('einkauf-alpha-panel',EinkaufAlphaPanel);

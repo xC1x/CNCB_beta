@@ -1,5 +1,9 @@
 # Versionsverlauf
 
+## In Entwicklung
+- Beim Anlegen eines Artikels werden fehlende Gruppen und Untergruppen automatisch angelegt. Bestehende Namen und Symbole bleiben unverändert. Vor der Anlage werden passende Symbole vorgeschlagen; Speichern ohne Symbol ist möglich.
+- Herkunft und Lizenzen der mitgelieferten und eingebundenen Symbole dokumentiert.
+
 ## 1.1.0-alpha.3
 - Erstinstallation im Home Assistant: Einrichtung über einen Dialog statt YAML.
 - Lokale Datenbank, Seitenleiste und Zugang nur für Administratoren.

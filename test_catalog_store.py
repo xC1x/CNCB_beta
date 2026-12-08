@@ -92,7 +92,6 @@ class BackendTest(unittest.TestCase):
   for q in (
    {'action':'catalog_save','name':'Paradeiser','category':'Gemuese'},
    {'action':'catalog_save','name':'ToMaTeN','category':'Gemuese'},
-   {'action':'catalog_save','name':'Kartoffel','category':'Nicht vorhanden'},
    {'action':'catalog_save','name':'Kartoffel','category':'Gemuese','icon':'javascript:alert(1)'},
    {'action':'catalog_save','name':'Kartoffel','category':'Gemuese','subgroup':'A / '},
    {'action':'catalog_set_store','article_id':'abc','default_store':'fake'},
@@ -212,8 +211,52 @@ class BackendTest(unittest.TestCase):
    action(self.p,action='catalog_save',name=' Bier EINS ',category=group,subgroup='Bier')
   with self.assertRaisesRegex(db.ValidationError,'widerspricht'):
    action(self.p,action='catalog_save',name='Neues Bier',category=group+' / Bier',subgroup='Wasser')
+ def test_new_article_automatically_creates_group_and_subgroups(self):
+  action(self.p,action='catalog_save',name='Reiscracker',category=' Snacks / Salzgebäck / Reis ')
+  action(self.p,action='catalog_save',name='Maiscracker',category=' snacks ',subgroup='salzgebäck / REIS')
+  with db.connect(self.p) as d:
+   out=db.get_state(d)
+  self.assertEqual(list(out['group_meta']), ['Snacks','Snacks / Salzgebäck','Snacks / Salzgebäck / Reis'])
+  self.assertEqual([(a['category'],a['subgroup']) for a in out['catalog'] if a['name'].endswith('cracker')], [('Snacks','Salzgebäck / Reis')]*2)
+
+ def test_new_article_reuses_renamed_groups_and_keeps_icon(self):
+  action(self.p,action='catalog_group_save',path='Gemuese',name='Gemüse',icon='mdi:carrot')
+  action(self.p,action='catalog_group_save',path='Gemuese / Frisch',name='Frischware',icon='mdi:leaf')
+  action(self.p,action='catalog_save',name='Gurke',category='GEMÜSE / Frischware')
+  with db.connect(self.p) as d:
+   out=db.get_state(d)
+  self.assertEqual(len(out['group_meta']),2)
+  self.assertEqual(out['group_meta']['Gemuese / Frisch']['icon'],'mdi:leaf')
+  saved=next(a for a in out['catalog'] if a['name']=='Gurke')
+  self.assertEqual((saved['category'],saved['subgroup']),('Gemuese','Frisch'))
+
+ def test_group_icon_preview_does_not_save_and_existing_icons_are_untouched(self):
+  with db.connect(self.p) as d:
+   preview=db.change(d,{'action':'catalog_group_preview','category':'Märkte / Gemüse'})
+   self.assertEqual(preview['missing_groups'],[{'path':'Märkte','name':'Märkte'},{'path':'Märkte / Gemüse','name':'Gemüse'}])
+   self.assertEqual(db.get_state(d)['group_meta'],{})
+  action(self.p,action='catalog_group_save',path='Märkte',name='Märkte',icon='mdi:cart')
+  action(self.p,action='catalog_save',name='Artischocken',category='Märkte / Gemüse',
+   group_icons={'Märkte':'mdi:store','Märkte / Gemüse':'mdi:carrot'})
+  with db.connect(self.p) as d:
+   groups=db.get_state(d)['group_meta']
+   self.assertEqual(groups['Märkte']['icon'],'mdi:cart')
+   self.assertEqual(groups['Märkte / Gemüse']['icon'],'mdi:carrot')
+   self.assertEqual(db.change(d,{'action':'catalog_group_preview','category':'märkte / gemüse'}),{'missing_groups':[]})
+
+ def test_failed_article_creates_no_orphan_groups(self):
+  for values in (
+   {'name':'ToMaTeN','category':'Phantom / Versuch'},
+   {'name':'Avocado','category':'Phantom / Versuch','icon':'javascript:alert(1)'},
+   {'name':'Avocado','category':'Phantom / Versuch','subgroup':'Widerspruch'},
+   {'name':'Avocado','category':'Phantom / / Versuch'},
+  ):
+   with self.subTest(values=values),self.assertRaises(db.ValidationError):
+    action(self.p,action='catalog_save',**values)
+  with db.connect(self.p) as d:
+   self.assertEqual(db.get_state(d)['group_meta'],{})
   with self.assertRaisesRegex(db.ValidationError,'Artikelgruppe unbekannt'):
-   action(self.p,action='catalog_save',name='Neues Bier',category='unbekannt')
+   action(self.p,action='catalog_save',article_id='abc',name='Tomaten',category='Phantom')
  def test_checkout_and_undo_preserve_store(self):
   action(self.p,action='add',name='Freitext',store_override='dm')
   i=self.rows()[1][-1]['id']

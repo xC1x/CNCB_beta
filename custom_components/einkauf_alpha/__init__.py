@@ -161,7 +161,7 @@ async def _run(hass,connection,msg,action):
     except (OSError,sqlite3.Error,aiohttp.ClientError,TimeoutError):
         connection.send_error(msg["id"],"unavailable","Die Alpha-Datenbank ist gerade nicht erreichbar.")
     else:
-        if action is not None:
+        if action is not None and action.get("action")!="catalog_group_preview":
             hass.bus.async_fire('einkauf_alpha_updated')
         connection.send_result(msg["id"],result)
 
@@ -175,7 +175,7 @@ async def ws_state(hass,connection,msg):
 @ws.async_response
 @ws.websocket_command({"type":"einkauf_alpha/change",
     "data":vol.Schema({
-        "action":vol.In(("add","complete","undo","catalog_save","catalog_set_store","settings_save","clear_open","undo_clear","adjust_qty","reset_qty","clear_done","catalog_group_save","catalog_order_save")),
+        "action":vol.In(("add","complete","undo","catalog_save","catalog_set_store","settings_save","clear_open","undo_clear","adjust_qty","reset_qty","clear_done","catalog_group_save","catalog_order_save","catalog_group_preview")),
         vol.Optional("article_id"):str,vol.Optional("id"):str,vol.Optional("name"):str,
         vol.Optional("qty"):int,vol.Optional("needed_on"):str,vol.Optional("buy_from"):str,
         vol.Optional("note"):str,
@@ -188,6 +188,7 @@ async def ws_state(hass,connection,msg):
         vol.Optional("batch_id"):str,
         vol.Optional("undo_delay"):int,
         vol.Optional("path"):str,vol.Optional("items"):[str],
+        vol.Optional("group_icons"):{str:vol.Any(None,str)},
         vol.Optional("qty_delta"):int
     })})
 async def ws_change(hass,connection,msg):
