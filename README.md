@@ -1,4 +1,7 @@
 # Einkaufsliste Alpha – Marketplace-Kandidat
+
+H-designed, ai codet
+
 Nicht veröffentlicht. Der Stand enthält Kategorie-Zähler, aber keine produktive Lagerverwaltung. Kein Eingriff in das laufende System.
 
 ## Testinstallation
