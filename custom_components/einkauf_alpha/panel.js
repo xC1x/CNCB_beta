@@ -132,13 +132,11 @@ const ALPHA_EXTRA_CSS=`
 .alpha-update:hover,.alpha-update:focus-visible{border-color:currentColor;text-decoration:underline}
 .alpha5 .badge,.alpha5 .shop-badge,.alpha5 .ep-live-card #menge span{background:var(--alpha-badge,#ffb454);color:var(--alpha-badge-text,#2d1b05)}
 .alpha5 .ep-live-card #menge{top:3px;bottom:auto;right:4px}
-.alpha5 .ep-live-card #menge.planned-count span{outline:1px dashed currentColor;outline-offset:-2px}
-.alpha5 .ep-live-card .later-tag{position:absolute;top:3px;left:4px;pointer-events:none;z-index:2}
+.alpha5 .ep-live-card .later-tag{position:absolute;top:3px;left:4px;pointer-events:none;z-index:2;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:17px;height:17px;padding:0 3px;border-radius:999px;background:#d6d8da;color:#30363d;font-weight:800;font-size:11px;line-height:1;font-variant-numeric:tabular-nums}
 .shop-badge{display:inline-flex;align-items:center;justify-content:center;min-height:17px;padding:1px 5px;border-radius:20px;font-size:11px;line-height:1.1;font-weight:650;white-space:nowrap}
 @container (max-width:330px){.catalog-grid,.catalog-stores{--alpha-count:2}}
 @media(max-width:500px){.alpha5 .catalog-grid .ep-live-card:has(.later-tag) #container{grid-template-rows:33px minmax(0,1fr)}.alpha5 .catalog-grid .ep-live-card:has(.later-tag) #label{align-self:end;font-size:15px;line-height:18px}.alpha5 .catalog-grid .ep-live-card:has(.later-tag) #label img{max-height:18px}.alpha5 .catalog-grid .ep-live-card:has(.later-tag) #label ha-icon{--mdc-icon-size:18px}}
 .alpha5 .side :is(summary,.selected){overflow-wrap:anywhere}
-.ep-live-card .later-tag ha-icon{--mdc-icon-size:13px;width:13px;height:13px}
 .alpha5[data-button-color] button:not(.ep-qty):not(.ep-live-name):not(.active){background-color:var(--alpha-button)}
 .alpha5[data-button-color] .ep-live-card:not([data-pressed]):not([data-count]){background:var(--alpha-button)}
 .alpha5[data-button-color] .ep-live-card[data-count]{background:color-mix(in srgb,var(--alpha-button) 72%,#65a568)}
@@ -163,6 +161,16 @@ const ALPHA_EXTRA_CSS=`
 .color-pair input[type=text]{min-width:0;width:100%}
 .delete-warning{border-inline-start:3px solid var(--error-color,#b00020);padding-inline-start:8px}
 @media(max-width:500px){.shop-row{grid-template-columns:22px minmax(0,1fr)}.shop-actions{grid-column:2;justify-content:start}}
+.shop-row.shop-open{grid-template-columns:26px minmax(0,1fr);align-items:start;padding:9px 4px 8px;gap:3px 6px}
+.shop-open .shop-actions{grid-column:2;display:grid;grid-template-columns:minmax(34px,1fr) minmax(48px,1fr) minmax(44px,1fr);align-items:center;justify-items:center;gap:3px;width:100%}
+.shop-open .shop-qty{position:static;justify-self:start;min-width:34px;min-height:34px;padding:0 5px;font-size:22px;font-variant-numeric:tabular-nums;box-sizing:border-box}
+.shop-open .shop-actions button{display:inline-grid;place-items:center;min-height:44px;width:44px;padding:0;border-radius:12px}
+.shop-open .shop-actions .shop-check{height:48px;width:48px}
+.shop-open .shop-actions .shop-check ha-icon{width:30px;height:30px;--mdc-icon-size:30px}
+.shop-open .shop-actions .shop-part ha-icon{width:22px;height:22px;--mdc-icon-size:22px}
+.shop-open .shop-actions .shop-part{justify-self:end}
+.shop-open .shop-actions button:focus-visible{outline:2px solid var(--primary-color);outline-offset:1px}
+@media(max-width:420px){.shop-open .shop-actions{grid-column:1/-1}.shop-open .shop-qty{margin-inline-start:32px}}
 `;
 class EinkaufAlphaPanel extends HTMLElement {
   constructor() {
@@ -334,14 +342,13 @@ class EinkaufAlphaPanel extends HTMLElement {
     n.append(b);grid.append(label,n);
     if(opts.article){for(const [id,control] of [['links',opts.minus],['rechts',opts.plus]]){const side=this.el('div');side.id=id;side.append(control);grid.append(side);}}
     if(opts.count){
-      const count=this.el('div');count.id='menge';count.className=opts.plannedOnly?'planned-count':'';
-      count.title=(opts.plannedOnly?'Für später eingeplant: ':'Noch offen: ')+opts.count;
+      const count=this.el('div');count.id='menge';
+      count.title='Noch offen: '+opts.count;
       count.setAttribute('aria-label',count.title);count.append(this.el('span',opts.count));grid.append(count);
     }
-    if(opts.later){
-      const late=this.el('span');late.className='later-tag shop-badge';
-      late.title='Einkaufen ab '+opts.later;late.setAttribute('aria-label',late.title);
-      late.textContent=opts.later.slice(8,10)+'.'+opts.later.slice(5,7)+'.';grid.append(late);
+    if(opts.planned){
+      const late=this.el('span',String(opts.planned));late.className='later-tag';
+      late.title='Für später: '+opts.planned;late.setAttribute('aria-label',late.title);grid.append(late);
     }
     card.append(grid);return card;
   }
@@ -455,15 +462,14 @@ class EinkaufAlphaPanel extends HTMLElement {
     let n=0;return ordered.map(a=>this.orderId(a)?movable[n++]:a);
   }
   shoppingBadges(ids, date=this.today()){
-    let count=0, later=null, planned=0;
+    let count=0, planned=0;
     for(const x of this.state.shopping){
       if(x.complete||!ids.has(x.article_id))continue;
       if(x.buy_from&&x.buy_from>date){
-        if(!later||x.buy_from<later)later=x.buy_from;
         planned+=Number(x.qty)||0;
       }else count+=Number(x.qty)||0;
     }
-    return {count, later, planned};
+    return {count, planned};
   }
   groupBadges(path,date){
     const members=new Set(this.state.catalog.filter(a=>{const p=this.articlePath(a);return path.every((v,i)=>p[i]===v);}).map(a=>a.id));
@@ -496,7 +502,7 @@ class EinkaufAlphaPanel extends HTMLElement {
         slot++;
         if(a.group){
           const path=[...this.path,a.key], badges=editing?{}:this.groupBadges(path);
-          grid.append(this.liveTile(a.name,this.iconForGroup(path),()=>{this.path=path;this.draw();},{...badges,count:badges.count||badges.planned,plannedOnly:!badges.count&&!!badges.planned}));continue;
+          grid.append(this.liveTile(a.name,this.iconForGroup(path),()=>{this.path=path;this.draw();},badges));continue;
         }
 
         const icon=this.articleIcon(a);
@@ -508,8 +514,8 @@ class EinkaufAlphaPanel extends HTMLElement {
         const store=selected&&this.override!==undefined?this.override:a.default_store||null;
         const date=this.today();const n=this.state.shopping.reduce((all,x)=>all+(!x.complete&&x.article_id===a.id&&(x.store||null)===store&&(!x.buy_from||x.buy_from<=date)?x.qty:0),0);
         minus.disabled=this.busy||!n;plus.disabled=this.busy;
-        const {count,later,planned}=this.shoppingBadges(new Set([a.id]),date);
-        grid.append(this.liveTile(a.name,icon,()=>this.qty(a,1),{article:true,selected,count:count||planned,plannedOnly:!count&&!!planned,minus,plus,later,onHold:()=>this.qty(a,0)}));
+        const {count,planned}=this.shoppingBadges(new Set([a.id]),date);
+        grid.append(this.liveTile(a.name,icon,()=>this.qty(a,1),{article:true,selected,count,planned,minus,plus,onHold:()=>this.qty(a,0)}));
       }
       if(!ordered.length)grid.append(this.el('p','Keine Artikel gefunden.'));
     };
@@ -574,7 +580,7 @@ class EinkaufAlphaPanel extends HTMLElement {
     }
   }
   shoppingRow(x,later){
-    const row=this.el('div');row.className='row shop-row'+(x.complete?' done':'');
+    const row=this.el('div');const open=!later&&!x.complete;row.className='row shop-row'+(x.complete?' done':open?' shop-open':'');
     const article=this.state.catalog.find(a=>a.id===x.article_id);
     const symbol=this.iconNode(article?this.articleIcon(article):this.foodSuggestions(x.name,'','',this.standardIcons())[0]?.icon||'mdi:tag-outline');
     row.append(symbol||this.el('span'));
@@ -583,13 +589,19 @@ class EinkaufAlphaPanel extends HTMLElement {
     if(info){const m=this.el('small',info);m.className='meta';copy.append(m);}
     if(x.note){const note=this.el('small',x.note);note.className='meta shop-note';copy.append(note);}
     row.append(copy);
-    const n=this.el('span',String(x.qty));n.className='shop-badge shop-qty';n.setAttribute('aria-label','Menge: '+x.qty);row.append(n);
+    const n=this.el('span',String(x.qty));n.className='shop-badge shop-qty';n.setAttribute('aria-label','Menge: '+x.qty);if(!open)row.append(n);
     if(later&&x.buy_from){const due=this.el('time','Ab '+x.buy_from);due.dateTime=x.buy_from;due.className='shop-badge shop-later';row.append(due);}
     if(!later){
       const actions=this.el('div');actions.className='shop-actions';
       const all=this.btn(x.complete?'Rückgängig':x.qty>1?'Alles':'Abhaken',()=>this.change({action:x.complete?'undo':'complete',id:x.id}),'small');
-      all.setAttribute('aria-label',(x.complete?'Rückgängig':x.qty>1?'Alles abhaken':'Abhaken')+': '+x.name);all.disabled=this.busy;actions.append(all);
-      if(!x.complete&&x.qty>1){const partial=this.btn('Teilmenge',()=>this.partialPurchase(x),'small');partial.disabled=this.busy;actions.append(partial);}
+      all.setAttribute('aria-label',(x.complete?'Rückgängig':x.qty>1?'Alles abhaken':'Abhaken')+': '+x.name);all.disabled=this.busy;
+      if(open){
+        all.className='shop-check';all.title='Alles abhaken';all.textContent='';all.append(this.iconNode('mdi:check-bold'));actions.append(n,all);
+        if(x.qty>1){
+          const partial=this.btn('',()=>this.partialPurchase(x),'shop-part');partial.title='Teilmenge abhaken';partial.setAttribute('aria-label','Teilmenge');partial.disabled=this.busy;
+          partial.append(this.iconNode('mdi:circle-half-full'));actions.append(partial);
+        }
+      }else actions.append(all);
       row.append(actions);
     }
     return row;

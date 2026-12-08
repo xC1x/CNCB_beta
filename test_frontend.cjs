@@ -308,7 +308,9 @@ test('Im Laden zeigt Kommentar, Artikelicon und Menge; Für später ist ein eige
 test('Ganz abhaken oder 6 von 10 abhaken geht über getrennte Aktionen',async()=>{
  const p=setup(),r=new E(),d=p.shadowRoot.querySelector('dialog');p.page='list';
  p.state.shopping=[{id:'a',article_id:'t',name:'Toast',qty:10,store:null}];
- p.shopping(r);await button(r,'Alles abhaken: Toast').onclick();
+ p.shopping(r);const bar=list(r).find(x=>x.className==='shop-actions');
+ assert.equal(bar.children[0].textContent,'10');assert.equal(bar.children[1].children[0].attrs.icon,'mdi:check-bold');assert.equal(bar.children[2].children[0].attrs.icon,'mdi:circle-half-full');
+ await button(r,'Alles abhaken: Toast').onclick();
  assert.deepEqual(p.logs[0],{action:'complete',id:'a'});
  button(r,'Teilmenge').onclick();
  const input=list(d).find(e=>e.tag==='input');assert.equal(input.max,10);input.value='6';
@@ -343,19 +345,21 @@ test('Termin und geplante Menge erscheinen auf Artikel und Ahnen unabhängig vom
   {article_id:'t',qty:9,store:'lidl',buy_from:'2026-12-09',complete:true}
  ];
  p.catalog(r);
- assert.ok(list(r).some(x=>x.className==='later-tag shop-badge'&&x.textContent==='23.12.'));
- assert.ok(list(r).some(x=>x.id==='menge'&&x.className==='planned-count'&&x.children[0].textContent===5));
+ assert.ok(list(r).some(x=>x.className==='later-tag'&&x.textContent==='5'&&x.attrs['aria-label']==='Für später: 5'));
+ assert.ok(!list(r).some(x=>x.id==='menge'));
+ assert.ok(list(r).some(x=>x.className==='later-tag'&&x.textContent==='5'));
  button(r,'Backwaren').onclick();r.replaceChildren();p.catalog(r);
- assert.ok(list(r).some(x=>x.id==='menge'&&x.className==='planned-count'&&x.children[0].textContent===5));
+ assert.ok(!list(r).some(x=>x.id==='menge'));
+ assert.ok(list(r).some(x=>x.className==='later-tag'&&x.textContent==='5'));
  p.state.shopping.push({article_id:'t',qty:3,store:'lidl'});r.replaceChildren();p.catalog(r);
- assert.ok(list(r).some(x=>x.id==='menge'&&x.className===''&&x.children[0].textContent===3));
+ assert.ok(list(r).some(x=>x.id==='menge'&&x.children[0].textContent===3));
  assert.equal(button(r,'Toast: eine Einheit weniger').disabled,true);
 });
 
 test('Versionsanzeige übernimmt die vollständige Release-Version aus HA',()=>{
  const p=setup(),badge=new E('span');p.shadowRoot.querySelector=()=>badge;
- p.panel={config:{version:'1.1.4'}};
- assert.equal(badge.textContent,'Alpha 1.1.4');
+ p.panel={config:{version:'1.1.5'}};
+ assert.equal(badge.textContent,'Alpha 1.1.5');
 });
 test('Direktes Update öffnet nur den passenden nativen Dialog, sonst Link',async()=>{
  const p=setup(),calls=[],events=[];let fallback=0;

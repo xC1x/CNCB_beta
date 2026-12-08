@@ -1,5 +1,9 @@
 # Versionsverlauf
 
+## 1.1.5
+- Graue Mengen-Badges oben links addieren geplante Stückzahlen je Artikel und Gruppe. Offene Mengen bleiben separat rechts; in „Für später“ bleiben die Termine sichtbar.
+- Im Laden: große Menge unter dem Artikelnamen, Häkchen für alles und kleinerer Knopf für Teilmengen.
+
 ## 1.1.4
 - Fällige Einträge wechseln nach Mitternacht ohne Neuladen in die Einkaufsliste. Sehr schmale Displays zeigen Datum und Menge ohne Überlappung. Der Update-Link bleibt mit eingestellten Farben lesbar.
 
