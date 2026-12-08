@@ -1,5 +1,8 @@
 # Versionsverlauf
 
+## 1.1.4
+- Fällige Einträge wechseln nach Mitternacht ohne Neuladen in die Einkaufsliste. Sehr schmale Displays zeigen Datum und Menge ohne Überlappung. Der Update-Link bleibt mit eingestellten Farben lesbar.
+
 ## 1.1.3
 - Die Marketplace-Alpha bekommt einen eigenen Seitenleisten-Eintrag. Ein altes YAML-Panel kann sie damit nicht mehr verdecken. Listen und Katalog bleiben erhalten.
 

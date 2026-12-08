@@ -128,17 +128,21 @@ const ALPHA_COLOR=/^#[0-9a-f]{6}$/i;
 const ALPHA_ICON=/^[a-z][a-z0-9_-]*:[a-z0-9][a-z0-9_-]{0,80}$/;
 const ALPHA_EXTRA_CSS=`
 .alpha-update{display:inline-flex;align-items:center;padding:3px 8px;border:1px solid var(--divider-color,#707070);border-radius:8px;font-size:12px;color:inherit;text-decoration:none}
+.alpha5[data-button-color][data-text-color] .alpha-update{background:var(--alpha-button);color:var(--alpha-text)}
 .alpha-update:hover,.alpha-update:focus-visible{border-color:currentColor;text-decoration:underline}
 .alpha5 .badge,.alpha5 .shop-badge,.alpha5 .ep-live-card #menge span{background:var(--alpha-badge,#ffb454);color:var(--alpha-badge-text,#2d1b05)}
 .alpha5 .ep-live-card #menge{top:3px;bottom:auto;right:4px}
 .alpha5 .ep-live-card #menge.planned-count span{outline:1px dashed currentColor;outline-offset:-2px}
 .alpha5 .ep-live-card .later-tag{position:absolute;top:3px;left:4px;pointer-events:none;z-index:2}
 .shop-badge{display:inline-flex;align-items:center;justify-content:center;min-height:17px;padding:1px 5px;border-radius:20px;font-size:11px;line-height:1.1;font-weight:650;white-space:nowrap}
+@container (max-width:330px){.catalog-grid,.catalog-stores{--alpha-count:2}}
+@media(max-width:500px){.alpha5 .catalog-grid .ep-live-card:has(.later-tag) #container{grid-template-rows:33px minmax(0,1fr)}.alpha5 .catalog-grid .ep-live-card:has(.later-tag) #label{align-self:end;font-size:15px;line-height:18px}.alpha5 .catalog-grid .ep-live-card:has(.later-tag) #label img{max-height:18px}.alpha5 .catalog-grid .ep-live-card:has(.later-tag) #label ha-icon{--mdc-icon-size:18px}}
+.alpha5 .side :is(summary,.selected){overflow-wrap:anywhere}
 .ep-live-card .later-tag ha-icon{--mdc-icon-size:13px;width:13px;height:13px}
 .alpha5[data-button-color] button:not(.ep-qty):not(.ep-live-name):not(.active){background-color:var(--alpha-button)}
 .alpha5[data-button-color] .ep-live-card:not([data-pressed]):not([data-count]){background:var(--alpha-button)}
 .alpha5[data-button-color] .ep-live-card[data-count]{background:color-mix(in srgb,var(--alpha-button) 72%,#65a568)}
-.alpha5[data-text-color] :is(button,.ep-live-card,.shop-row,.meta,.alpha-update){color:var(--alpha-text)}
+.alpha5[data-text-color] :is(button,.ep-live-card,.shop-row,.meta){color:var(--alpha-text)}
 .alpha5[data-button-color] :is(button.active:not(.ep-qty):not(.ep-live-name),.ep-live-card[data-pressed]){background:color-mix(in srgb,var(--alpha-button) 65%,var(--primary-color,#0c6998));box-shadow:inset 0 0 0 1px var(--primary-color,#0c6998)}
 .alpha5[data-text-color] .ep-live-card{--ep-foreground:var(--alpha-text)}
 .alpha5[data-text-color] .ep-live-card #name{color:var(--alpha-text)}
@@ -217,6 +221,7 @@ class EinkaufAlphaPanel extends HTMLElement {
         this.syncRedraw=true;
       }
       const focused=this.shadowRoot.activeElement;
+      if(this.renderedDate!==undefined&&this.renderedDate!==this.today())this.syncRedraw=true;
       if(this.syncRedraw&&!this.shadowRoot.querySelector('dialog')?.open&&!focused?.matches('input,textarea,select')){
         this.syncRedraw=false;this.draw();
       }
@@ -418,6 +423,7 @@ class EinkaufAlphaPanel extends HTMLElement {
     root.querySelector('#err').textContent=this.error||'';
     const out=root.querySelector('section');out.replaceChildren();
     if(!this.state){out.append(this.btn(this.error?'Neu laden':'Lädt …',()=>this.load()));return;}
+    this.renderedDate=this.today();
     if(this.page==='catalog'||this.page==='edit')this.catalog(out);else this.shopping(out);
     clearTimeout(this.refresh);
     const now=Date.now(); for(const [id,until] of this.holding)if(until<=now)this.holding.delete(id);

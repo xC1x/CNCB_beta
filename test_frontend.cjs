@@ -200,6 +200,22 @@ test('Live-Abfrage überschreibt keinen neueren Stand und wartet mit Darstellung
  dialog.open=false;await p.syncFromServer();assert.equal(draws,1);
 });
 
+test('Tageswechsel aktualisiert geplante Artikel auch ohne neue Serverdaten',async()=>{
+ const p=setup();p.page='list';p.isConnected=true;
+ let date='2026-12-08';p.today=()=>date;p.renderedDate=date;
+ const old={...p.state,shopping:[{id:'later',name:'Testartikel',qty:1,buy_from:'2026-12-09'}]};
+ p.applyState(old);p._hass={callWS:async()=>old};
+ const render=()=>{const out=new E();p.shopping(out);return out;};
+ assert.ok(button(render(),'Für später (1)'));
+ let draws=0,out;
+ p.draw=()=>{p.renderedDate=p.today();out=render();draws++;};
+ const dialog=p.shadowRoot.querySelector('dialog');dialog.open=true;date='2026-12-09';
+ await p.syncFromServer();assert.equal(draws,0);
+ dialog.open=false;await p.syncFromServer();assert.equal(draws,1);
+ assert.ok(list(out).some(e=>e.tag==='strong'&&e.textContent==='Testartikel'));
+ await p.syncFromServer();assert.equal(draws,1);
+});
+
 test('Signal stoesst sofortiges Nachladen an',async()=>{
  const p=setup();p.isConnected=true;let callback,received=0;
  p.resumeSync=async()=>received++;
@@ -338,8 +354,8 @@ test('Termin und geplante Menge erscheinen auf Artikel und Ahnen unabhängig vom
 
 test('Versionsanzeige übernimmt die vollständige Release-Version aus HA',()=>{
  const p=setup(),badge=new E('span');p.shadowRoot.querySelector=()=>badge;
- p.panel={config:{version:'1.1.3'}};
- assert.equal(badge.textContent,'Alpha 1.1.3');
+ p.panel={config:{version:'1.1.4'}};
+ assert.equal(badge.textContent,'Alpha 1.1.4');
 });
 test('Direktes Update öffnet nur den passenden nativen Dialog, sonst Link',async()=>{
  const p=setup(),calls=[],events=[];let fallback=0;
