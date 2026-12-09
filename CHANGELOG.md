@@ -1,5 +1,11 @@
 # Versionsverlauf
 
+## 1.1.8
+- **Lager:** Bestand nach Lagerort, Ein- und Auslagern, optionales Mindesthaltbarkeitsdatum und Reservierung. Keller ist als Startort vorhanden.
+- Einkäufe für Artikel mit Ziellager werden nach der Rückgängig-Frist automatisch eingelagert. Teilmengen werden korrekt übernommen. Bestehende Einkäufe werden nicht nachträglich eingelagert.
+- **Kaufhistorie:** Beim ausgewählten Artikel sind Kaufanzahl, Gesamtmenge, typischer Abstand und voraussichtlicher nächster Bedarf abrufbar. Die Prognose berücksichtigt erkennbare Wochenrhythmen und fügt nichts automatisch hinzu.
+- Barcode einem Artikel zuordnen und am Lagerort ausbuchen. Reservierte Mengen bleiben beim Auslagern über die freie Menge geschützt.
+
 ## 1.1.7
 - Abgeschlossene Einkäufe werden pro Artikel zusammengefasst. Maximal 25 Kauftage liefern den durchschnittlichen Abstand und eine robuste Prognose ab fünf Kauftagen.
 - Datenbankgrundlage für Preisverlauf, Kassenbons und Bonpositionen. Noch keine Preis-Eingabemaske, automatische Artikelanlage oder OCR.

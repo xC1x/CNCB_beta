@@ -1,5 +1,6 @@
 """Separate, administrator-only shopping alpha."""
 from asyncio import Lock
+from datetime import timedelta
 from pathlib import Path
 import json
 import logging
@@ -13,14 +14,16 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from .database import SCHEMA, STORES, ValidationError, change, connect, get_state, migrate
+from homeassistant.helpers.event import async_track_time_interval
+from . import stock
+from .database import SCHEMA, STORES, ValidationError, change, connect, get_state, migrate, utcnow
 
 DOMAIN = "einkauf_alpha"
 _LOGGER = logging.getLogger(__name__)
 # Use a dedicated route: legacy YAML installations may already own /einkauf-alpha.
 _PANEL = "einkauf-alpha-app"
 _PANEL_ASSET = "/api/einkauf_alpha/panel.js"
-_PANEL_VERSION = "1.1.7"
+_PANEL_VERSION = "1.1.8"
 _SETUP = f"{DOMAIN}_setup"
 CONFIG_SCHEMA = vol.Schema({vol.Optional(DOMAIN): vol.Schema({
     vol.Optional("api_url"): cv.string,
@@ -51,6 +54,9 @@ class LocalStore:
                 db.executescript(SCHEMA)
         if not self.path.is_file(): raise OSError("Alpha database is unavailable")
         migrate(self.path)
+    def process_stock(self):
+        with connect(self.path) as d:
+            return stock.finalize_due(d,utcnow().isoformat())
     def _state(self):
         if not self.path.is_file(): raise OSError("Alpha database is unavailable")
         with connect(self.path) as d:
@@ -136,7 +142,17 @@ async def _activate(hass, opt):
         ws.async_register_command(hass, ws_state)
         ws.async_register_command(hass, ws_change)
         flags.add("websocket")
-    hass.data[DOMAIN] = (store, Lock(), reference)
+    lock = Lock()
+    if not url:
+        async def tick_stock(_now):
+            try:
+                async with lock:
+                    posted=await hass.async_add_executor_job(store.process_stock)
+                if posted: hass.bus.async_fire("einkauf_alpha_updated")
+            except (OSError, sqlite3.Error):
+                _LOGGER.warning("Offene Lagerbuchungen konnten nicht ausgeführt werden")
+        flags.add(("stock_timer",async_track_time_interval(hass,tick_stock,timedelta(seconds=10))))
+    hass.data[DOMAIN] = (store, lock, reference)
 
 
 async def async_unload_entry(hass, entry):
@@ -145,6 +161,9 @@ async def async_unload_entry(hass, entry):
     if "panel" in flags:
         async_remove_panel(hass, _PANEL, warn_if_unknown=False)
         flags.discard("panel")
+    for timer in [entry for entry in flags if isinstance(entry,tuple) and entry[0]=="stock_timer"]:
+        timer[1]()
+        flags.discard(timer)
     hass.data.pop(DOMAIN, None)
     return True
 
@@ -179,7 +198,7 @@ async def ws_state(hass,connection,msg):
 @ws.async_response
 @ws.websocket_command({"type":"einkauf_alpha/change",
     "data":vol.Schema({
-        "action":vol.In(("add","complete","undo","catalog_save","catalog_set_store","settings_save","clear_open","undo_clear","adjust_qty","reset_qty","clear_done","catalog_group_save","catalog_order_save","catalog_group_preview","catalog_delete","catalog_group_delete","complete_qty","purchase_insight")),
+        "action":vol.In(("add","complete","undo","catalog_save","catalog_set_store","settings_save","clear_open","undo_clear","adjust_qty","reset_qty","clear_done","catalog_group_save","catalog_order_save","catalog_group_preview","catalog_delete","catalog_group_delete","complete_qty","purchase_insight","stock_location_add","stock_target","stock_in","stock_out","stock_scan_out","stock_barcode_set")),
         vol.Optional("article_id"):str,vol.Optional("id"):str,vol.Optional("name"):str,
         vol.Optional("qty"):int,vol.Optional("needed_on"):str,vol.Optional("buy_from"):str,
         vol.Optional("note"):str,
@@ -193,7 +212,9 @@ async def ws_state(hass,connection,msg):
         vol.Optional("undo_delay"):int,vol.Optional("appearance"):dict,
         vol.Optional("path"):str,vol.Optional("items"):[str],
         vol.Optional("group_icons"):{str:vol.Any(None,str)},
-        vol.Optional("qty_delta"):int
+        vol.Optional("qty_delta"):int,
+        vol.Optional("location_id"):vol.Any(None,str),vol.Optional("expires_on"):str,
+        vol.Optional("reserved_for"):str,vol.Optional("reserved_on"):str,vol.Optional("barcode"):str
     })})
 async def ws_change(hass,connection,msg):
     await _run(hass,connection,msg,msg["data"])

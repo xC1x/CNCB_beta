@@ -2,6 +2,8 @@ from pathlib import Path
 from contextlib import contextmanager
 import datetime, json, re, sqlite3, unicodedata, uuid
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from . import stock
+from .forecast import HISTORY_LIMIT, purchase_prediction
 
 class ValidationError(ValueError):
  """Only fixed application validation messages are safe for browser display."""
@@ -75,7 +77,7 @@ create table if not exists shopping (
  complete integer not null default 0 check(complete in (0,1)), bought_at text,
  needed_on text, buy_from text, note text, source text not null, store text check(store in ('aldi','lidl','bauer','dm')), clear_batch text, qty_removed_at text, trip_current integer not null default 0 check(trip_current in (0,1)), split_parent_id text
 );
-""" + SETTINGS_SCHEMA + ';' + CLEAR_SCHEMA + ';' + GROUP_SCHEMA + ';' + ORDER_SCHEMA + ';' + ';'.join(HISTORY_SCHEMA) + ';'
+""" + SETTINGS_SCHEMA + ';' + CLEAR_SCHEMA + ';' + GROUP_SCHEMA + ';' + ORDER_SCHEMA + ';' + ';'.join(HISTORY_SCHEMA) + ';' + stock.SCHEMA + stock.QUEUE_SCHEMA + ';' + stock.DUE_SCHEMA + ';'
 def key(x): return unicodedata.normalize("NFC",x).strip().casefold()
 def aid(x): return uuid.uuid5(uuid.NAMESPACE_URL,'einkaufsliste-alpha:'+key(x)).hex
 @contextmanager
@@ -110,13 +112,13 @@ def migrate(p):
    if column not in {r[1] for r in d.execute(f"pragma table_info({table})")}:
     d.execute(f"alter table {table} add column {column} {definition}")
   d.execute("create index if not exists alpha_clear_lookup on shopping(clear_batch) where clear_batch is not null")
-  for statement in HISTORY_SCHEMA: d.execute(statement)
+  for statement in (*HISTORY_SCHEMA, *stock.SCHEMA.split(";"), stock.QUEUE_SCHEMA, stock.DUE_SCHEMA):
+   if statement.strip(): d.execute(statement)
+  d.execute("insert or ignore into stock_location values('keller','Keller')")
   archive_purchases(d, "trip_current=0")
   archive_old_current_trips(d)
 
 
-HISTORY_LIMIT=25
-FORECAST_MIN_DAYS=5
 CURRENT_TRIP_MAX_AGE_DAYS=30
 
 
@@ -154,26 +156,14 @@ def archive_purchases(d, condition, args=()):
    (product,product,HISTORY_LIMIT))
  removed=d.execute("delete from shopping where "+eligible,args).rowcount
  if len(rows)!=removed: raise sqlite3.IntegrityError("Purchase archive count mismatch")
+ if removed:
+  d.execute("delete from stock_receipt where not exists (select 1 from shopping where shopping.id=stock_receipt.id)")
  return removed
 
 
 def archive_old_current_trips(d):
  cutoff=(utcnow()-datetime.timedelta(days=CURRENT_TRIP_MAX_AGE_DAYS)).isoformat()
  return archive_purchases(d,"trip_current=1 and bought_at<?",(cutoff,))
-
-
-def purchase_prediction(days):
- """Estimate the next purchase from distinct days, without writing any list item."""
- recent=sorted(set(datetime.date.fromisoformat(day) for day in days))[-HISTORY_LIMIT:]
- gaps=[(b-a).days for a,b in zip(recent,recent[1:])]
- mean=round(sum(gaps)/len(gaps),1) if gaps else None
- next_day=None
- if len(recent)>=FORECAST_MIN_DAYS:
-  middle=sorted(gaps)
-  k=len(middle)//2
-  interval=middle[k] if len(middle)%2 else (middle[k-1]+middle[k]+1)//2
-  next_day=(recent[-1]+datetime.timedelta(days=interval)).isoformat()
- return {"purchase_days":len(recent),"mean_interval_days":mean,"next_purchase_day":next_day}
 
 
 def purchase_insight(d, article_id):
@@ -269,6 +259,10 @@ def catalog_delete(d,q,reference):
  d.execute("begin immediate")
  article=d.execute("select * from catalog where id=?",(item,)).fetchone()
  if article is None: raise ValidationError("Artikel unbekannt.")
+ if any(d.execute(f"select 1 from {table} where article_id=? limit 1",(item,)).fetchone()
+        for table in ("stock_lot","stock_pending")):
+  raise ValidationError("Dieser Artikel hat Lagerbuchungen und kann nicht gelöscht werden.")
+ d.execute("delete from stock_article_target where article_id=?",(item,))
  retain_group(d,visible_group_path(article,reference))
  # Keep all list entries, including quantities, dates, notes and purchase history.
  d.execute("update shopping set article_id=null where article_id=?",(item,))
@@ -498,7 +492,8 @@ def get_state(d):
  return {**{k:get_rows(d,k) for k in ("catalog","shopping","layout")},
    "group_meta": {r["path"]:{"name":r["name"],"icon":r["icon"]} for r in d.execute("select * from catalog_group_meta")},
    "display_order": {r["path"]:json.loads(r["items"]) for r in d.execute("select * from catalog_display_order")},
-   "settings":get_settings(d),"recent_clear":dict(recent) if recent else None}
+   "settings":get_settings(d),"recent_clear":dict(recent) if recent else None,
+   "stock":stock.stock_state(d)}
 
 def local_today():
  try:
@@ -562,6 +557,8 @@ def checkout(d,q,today):
  row=d.execute("select * from shopping where id=? and clear_batch is null and qty_removed_at is null",(ident,)).fetchone()
  if row is None or bool(row["complete"])!=(route=="undo"): raise ValidationError("Eintrag nicht mehr verfügbar.")
  if route=="undo":
+  try: stock.cancel_checkout(d,ident)
+  except stock.StockError as exc: raise ValidationError(str(exc)) from exc
   # Merge only with the original, still open and unchanged in its identifying details.
   parent=row["split_parent_id"]
   if parent:
@@ -580,7 +577,9 @@ def checkout(d,q,today):
  amount=available if amount is None else amount
  if amount>available: raise ValidationError("Die offene Menge wurde geändert. Bitte erneut auswählen.")
  remaining=available-amount
- now=utcnow().isoformat()
+ at=utcnow()
+ now=at.isoformat()
+ ready_at=(at+datetime.timedelta(seconds=get_settings(d)["undo_delay"])).isoformat()
  if remaining:
   completed=uuid.uuid4().hex
   d.execute("update shopping set qty=? where id=?",(remaining,ident))
@@ -589,11 +588,15 @@ def checkout(d,q,today):
  else:
   completed=ident
   d.execute("update shopping set complete=1,bought_at=?,trip_current=1 where id=?",(now,ident))
+ stock.enqueue(d,completed,row["article_id"],amount,ready_at)
  archive_old_current_trips(d)
  return {"ok":True,"completed_id":completed,"remaining_qty":remaining}
 
 def change(d, q, *, today=None, reference=None):
  route=q.get("action")
+ if isinstance(route,str) and route.startswith("stock_"):
+  try: return stock.change(d,q)
+  except stock.StockError as exc: raise ValidationError(str(exc)) from exc
  if route=="catalog_group_preview":
   return preview_article_groups(d,q)
  if route=="purchase_insight":

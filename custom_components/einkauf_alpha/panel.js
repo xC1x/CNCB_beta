@@ -424,14 +424,14 @@ class EinkaufAlphaPanel extends HTMLElement {
     const root=this.shadowRoot,nav=root.querySelector('nav');if(!nav)return;
     this.applyAppearance(root.querySelector('main'));
     const show=(val)=>{this.page=val;this.query='';this.draw();};
-    nav.replaceChildren(...[['catalog','Einkaufsliste'],['list','Im Laden'],['done','Schon gekauft'],['edit','Katalog bearbeiten'],['settings','Einstellungen']].map(([key,title])=>{
+    nav.replaceChildren(...[['catalog','Einkaufsliste'],['list','Im Laden'],['done','Schon gekauft'],['edit','Katalog bearbeiten'],['settings','Einstellungen'],...(this.state?.stock?[['stock','Lager']]:[])].map(([key,title])=>{
       const b=this.btn(title,()=>key==='settings'?this.settings():show(key),this.page===key?'active':'');b.setAttribute('aria-pressed',String(this.page===key));return b;
     }));
     root.querySelector('#err').textContent=this.error||'';
     const out=root.querySelector('section');out.replaceChildren();
     if(!this.state){out.append(this.btn(this.error?'Neu laden':'Lädt …',()=>this.load()));return;}
     this.renderedDate=this.today();
-    if(this.page==='catalog'||this.page==='edit')this.catalog(out);else this.shopping(out);
+    if(this.page==='catalog'||this.page==='edit')this.catalog(out);else if(this.page==='stock')this.inventory(out);else this.shopping(out);
     clearTimeout(this.refresh);
     const now=Date.now(); for(const [id,until] of this.holding)if(until<=now)this.holding.delete(id);
     const pending=[...this.holding.values(),...this.state.shopping.map(x=>this.holdUntil(x)),Date.parse(this.state.recent_clear?.expires_at)].filter(x=>x>now);if(pending.length)this.refresh=setTimeout(()=>this.draw(),Math.min(...pending)-now+20);
@@ -537,6 +537,7 @@ class EinkaufAlphaPanel extends HTMLElement {
     if(!a){const m=this.el('p','Erst einen Artikel wählen.');m.className='meta';side.append(m,this.btn('+ Freitext',()=>this.add(null),'primary'));return;}
     const name=this.el('p',a.name);name.className='selected';side.append(name);
     side.append(this.btn('Menge / Details',()=>this.add(a),'primary'));
+    side.append(this.btn('Kaufhistorie',()=>this.showPurchaseInsight(a),'small'));
     const def=this.el('p',a.default_store?'Standard: '+this.storeName(a.default_store):'Kein Standardladen');def.className='meta';side.append(def);
     if(this.override!==undefined)side.append(this.btn('Standard für diesen Einkauf',()=>{this.override=undefined;this.draw();},'primary'));
     const pref=this.el('details');pref.append(this.el('summary','Standardladen ändern'));
@@ -844,6 +845,98 @@ class EinkaufAlphaPanel extends HTMLElement {
     };
     draw();
     f.save(()=>({action:'catalog_order_save',path:path.join(' / '),items:entries.map(a=>this.orderId(a))}));
+    f.show();
+  }
+  async showPurchaseInsight(article){
+    const dialog=this.shadowRoot.querySelector('dialog');
+    const title=this.el('h2','Kaufhistorie · '+article.name);
+    const status=this.el('div','Kaufhistorie wird geladen …');status.setAttribute('role','status');
+    dialog.replaceChildren(title,status,this.btn('Schließen',()=>dialog.close()));
+    dialog.showModal();
+    try{
+      const data=await this._hass.callWS({type:'einkauf_alpha/change',data:{action:'purchase_insight',article_id:article.id}});
+      if(!dialog.open||!status.isConnected)return;
+      const date=(iso)=>iso?.split('-').reverse().join('.');
+      const interval=data.mean_interval_days==null?'noch nicht berechenbar':new Intl.NumberFormat('de-DE',{maximumFractionDigits:1}).format(data.mean_interval_days)+' Tage';
+      status.replaceChildren(
+        this.el('p',data.purchase_count+' Kaufpositionen · '+data.quantity_total+' Stück insgesamt'),
+        this.el('p','Ø Abstand: '+interval+' · '+data.purchase_days+' gespeicherte Kauftage'),
+        this.el('p',data.next_purchase_day?(data.next_purchase_day<this.today()?'Voraussichtlich seit ':'Voraussichtlich wieder gebraucht: ')+date(data.next_purchase_day)+(data.next_purchase_day<this.today()?' wieder fällig':''):
+          'Noch keine zuverlässige Prognose. Dafür braucht es mindestens fünf verschiedene Kauftage.')
+      );
+    }catch(error){status.textContent=error.message||'Kaufhistorie nicht verfügbar.';}
+  }
+  stockSelect(form,label,values,selected){
+    const l=this.el('label',label), s=this.el('select');s.setAttribute('aria-label',label);l.append(s);form.append(l);
+    for(const [id,title] of values){const o=this.el('option',title);o.value=id;s.append(o);}
+    if(selected!=null)s.value=selected;
+    return s;
+  }
+  inventory(out){
+    const stock=this.state.stock;
+    out.append(this.el('h2','Lagerverwaltung'));
+    if(!stock){out.append(this.el('p','Die konfigurierte Datenbank unterstützt die Lagerverwaltung noch nicht.'));return;}
+    const tools=this.el('div');tools.className='toolbar';
+    tools.append(this.tile('Einlagern','mdi:package-down',()=>this.inventoryDialog('stock_in')),
+      this.tile('Auslagern','mdi:package-up',()=>this.inventoryDialog('stock_out')),
+      this.tile('Barcode ausbuchen','mdi:barcode-scan',()=>this.inventoryDialog('stock_scan_out')));
+    const admin=this.el('details');admin.append(this.el('summary','Lager einrichten'));
+    const setup=this.el('div');setup.className='toolbar';
+    setup.append(this.btn('Ziellager',()=>this.inventoryDialog('stock_target')),
+      this.btn('Lagerort hinzufügen',()=>this.inventoryDialog('stock_location_add')),
+      this.btn('Barcode zuordnen',()=>this.inventoryDialog('stock_barcode_set')));
+    admin.append(setup);out.append(tools,admin);
+    const note=this.el('p','Einkäufe werden nach der Rückgängig-Frist eingelagert, wenn für den Artikel ein Ziellager hinterlegt ist.');
+    note.className='meta';out.append(note);
+    if(stock.pending)out.append(this.el('p',stock.pending+' Einkaufsposition(en) warten auf Einlagerung.'));
+    if(!stock.lots.length)out.append(this.el('p','Noch kein Bestand. Lege ihn über „Einlagern“ an.'));
+    const names=new Map(this.state.catalog.map(x=>[x.id,x]));
+    for(const loc of stock.locations){
+      const lots=stock.lots.filter(lot=>lot.location_id===loc.id);
+      if(!lots.length)continue;
+      out.append(this.el('h3',loc.label));
+      for(const lot of lots){
+        const row=this.el('div');row.className='row';
+        const article=names.get(lot.article_id);const details=this.el('div');
+        if(article)details.append(this.iconNode(this.articleIcon(article)),document.createTextNode(' '));
+        details.append(this.el('strong',(article?.name||'Artikel')+' · '+lot.units+' Stück'));
+        const meta=[lot.expires_on&&'MHD '+lot.expires_on.split('-').reverse().join('.'),
+          (lot.reserved_for||lot.reserved_on)&&('Reserviert: '+[lot.reserved_for,lot.reserved_on].filter(Boolean).join(' · '))].filter(Boolean);
+        if(meta.length){const line=this.el('span',meta.join(' · '));line.className='meta';details.append(line);}
+        row.append(details);
+        if(!lot.reserved_for&&!lot.reserved_on)row.append(this.btn('Auslagern',()=>this.inventoryDialog('stock_out',lot.article_id,loc.id),'small'));
+        out.append(row);
+      }
+    }
+  }
+  inventoryDialog(action,item=null,location=null){
+    const stock=this.state.stock;
+    if(!stock)return;
+    const titles={stock_in:'Einlagern',stock_out:'Auslagern',stock_target:'Ziellager einstellen',stock_location_add:'Lagerort hinzufügen',stock_scan_out:'Barcode ausbuchen',stock_barcode_set:'Barcode einem Artikel zuordnen'};
+    const f=this.form(titles[action],action==='stock_scan_out'?'Ausbuchen':'Speichern');
+    if(action==='stock_location_add'){
+      const input=f.input('Name des Lagerorts','text','');input.required=true;input.maxLength=60;
+      f.save(()=>({action,name:input.value}));f.show();return;
+    }
+    const items=[...this.state.catalog].sort((a,b)=>a.name.localeCompare(b.name,'de')).map(a=>[a.id,a.name]);
+    const article=action==='stock_scan_out'?null:this.stockSelect(f.f,'Artikel',[['','Bitte auswählen'],...items],item);
+    if(article)article.required=true;
+    const locs=stock.locations.map(l=>[l.id,l.label]);
+    const part=action==='stock_barcode_set'?{value:''}:this.stockSelect(f.f,'Lagerort',action==='stock_target'?[['','Kein Ziellager'],...locs]:locs,
+      location??(action==='stock_target'?stock.targets[item]||'':null));
+    if(action==='stock_target') article.addEventListener('change',()=>{part.value=stock.targets[article.value]||'';});
+    const barcode=(action==='stock_scan_out'||action==='stock_barcode_set')?f.input('Barcode','text',''):null;
+    if(barcode){barcode.required=true;barcode.maxLength=120;}
+    const qty=(action==='stock_in'||action==='stock_out'||action==='stock_barcode_set')?f.input(action==='stock_barcode_set'?'Stück je Barcode':'Menge','number','1'):null;
+    if(qty){qty.required=true;qty.min=1;qty.max=1000000;qty.step=1;}
+    const expiry=action==='stock_in'?f.input('Mindesthaltbarkeit (optional)','date',''):null;
+    const purpose=action==='stock_in'?f.input('Reserviert für (optional)','text',''):null;
+    const day=action==='stock_in'?f.input('Reserviert für Datum (optional)','date',''):null;
+    if(purpose)purpose.maxLength=150;
+    f.save(()=>({action,location_id:part.value||null,...(article?{article_id:article.value}:{}),
+      ...(qty?{qty:Number(qty.value)}:{}),...(barcode?{barcode:barcode.value.trim()}:{}),
+      ...(expiry?.value?{expires_on:expiry.value}:{}),...(purpose?.value.trim()?{reserved_for:purpose.value.trim()}:{}),
+      ...(day?.value?{reserved_on:day.value}:{})}));
     f.show();
   }
   async previewArticleGroups(data){

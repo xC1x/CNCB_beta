@@ -2,7 +2,8 @@
 import asyncio
 import ast
 from contextlib import contextmanager
-from importlib.util import module_from_spec, spec_from_file_location
+from datetime import timedelta
+from test_support import load_db
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
@@ -12,9 +13,7 @@ import unittest
 COMPONENT = Path(__file__).parent / "custom_components" / "einkauf_alpha"
 DOMAIN = "einkauf_alpha"
 STORE = "einkauf_alpha_setup"
-spec = spec_from_file_location("einkauf_alpha_test_db", COMPONENT / "database.py")
-db = module_from_spec(spec)
-spec.loader.exec_module(db)
+db = load_db(COMPONENT)
 
 
 def code(filename, names, scope):
@@ -87,7 +86,8 @@ class TestUISetup(unittest.IsolatedAsyncioTestCase):
                 async_add_executor_job=job, http=SimpleNamespace(async_register_static_paths=routes))
             fake = {
                 "DOMAIN": DOMAIN, "_SETUP": STORE, "_PANEL": "einkauf-alpha-app", "_PANEL_ASSET": "/api/einkauf_alpha/panel.js",
-                "_PANEL_VERSION": "1.1.7",
+                "_PANEL_VERSION": "1.1.8",
+                "async_track_time_interval": lambda *args: (lambda: None), "timedelta": timedelta,
                 "__file__": str(COMPONENT / "__init__.py"), "Path": Path, "sqlite3": sqlite3, "Lock": asyncio.Lock,
                 "ConfigEntryNotReady": RuntimeError, "_LOGGER": SimpleNamespace(error=lambda *_: None),
                 "panel_custom": SimpleNamespace(async_register_panel=panel), "StaticPathConfig": lambda *p: p,
@@ -103,8 +103,8 @@ class TestUISetup(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(db_path.exists())
             self.assertTrue(await env["async_setup_entry"](hass, object()))
             self.assertTrue(state["panels"]["einkauf-alpha-app"]["require_admin"])
-            self.assertTrue(state["panels"]["einkauf-alpha-app"]["module_url"].endswith("?v=1.1.7"))
-            self.assertEqual(state["panels"]["einkauf-alpha-app"]["config"]["version"],"1.1.7")
+            self.assertTrue(state["panels"]["einkauf-alpha-app"]["module_url"].endswith("?v=1.1.8"))
+            self.assertEqual(state["panels"]["einkauf-alpha-app"]["config"]["version"],"1.1.8")
             self.assertEqual(state["panels"]["einkauf-alpha"], old_panel)
             self.assertEqual(state["panels"]["einkauf-alpha-app"]["webcomponent_name"], "cncb-einkauf-alpha-panel")
             self.assertEqual(len(state["routes"]), 1)

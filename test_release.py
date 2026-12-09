@@ -1,11 +1,10 @@
-from importlib.util import spec_from_file_location,module_from_spec
+from test_support import load_db
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import ast,json,sys
 root=Path(sys.argv[1])
 d=root/'custom_components'/'einkauf_alpha'
-spec=spec_from_file_location('alpha_db',d/'database.py')
-db=module_from_spec(spec); spec.loader.exec_module(db)
+db=load_db(d)
 tree=ast.parse((d/'__init__.py').read_text(encoding='utf-8'))
 version=json.loads((d/'manifest.json').read_text(encoding='utf-8'))['version']
 panel_version=next(n.value.value for n in tree.body if isinstance(n,ast.Assign) and getattr(n.targets[0],'id',None)=='_PANEL_VERSION')

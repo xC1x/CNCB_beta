@@ -1,5 +1,5 @@
 """Run with plain CPython; the live SQLite database is opened read-only."""
-from importlib.util import spec_from_file_location,module_from_spec
+from test_support import load_db
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from contextlib import closing
@@ -8,8 +8,7 @@ from threading import Barrier
 import ast,json,logging,sqlite3,sys,unittest
 ROOT=Path(__file__).parent
 TARGET=ROOT/'custom_components'/'einkauf_alpha'
-spec=spec_from_file_location('alpha_db_test_target',TARGET/'database.py')
-db=module_from_spec(spec);spec.loader.exec_module(db)
+db=load_db(TARGET)
 LIVE=None
 DO_SNAPSHOT='--snapshot' in sys.argv
 if DO_SNAPSHOT: sys.argv.remove('--snapshot')

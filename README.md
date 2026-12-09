@@ -32,6 +32,10 @@ Wenn du bereits eine manuell eingerichtete Alpha nutzt, erstelle vor dem Umstieg
 
 Unter **Schon gekauft** werden abgeschlossene Positionen beim Leeren in Kauf- und Mengensummen je Artikel übernommen. Die Historie behält höchstens 25 unterschiedliche Kauftage pro Artikel, ohne einzelne Einkaufstouren dauerhaft zu protokollieren.
 
+Für die **Kaufhistorie** wähle einen Artikel in der Einkaufsliste aus. Ab fünf unterschiedlichen Kauftagen erscheint ein geschätzter nächster Kaufzeitpunkt. Die Prognose ändert deine Liste nicht.
+
+Unter **Lager** siehst du Bestände nach Ort und kannst Artikel ein- oder auslagern. Mengen können ein Mindesthaltbarkeitsdatum oder eine Reservierung haben. Unter **Lager einrichten → Ziellager** legst du fest, wo neu abgehakte Käufe nach Ablauf der Rückgängig-Frist landen. Ohne Zuordnung wird nichts automatisch eingelagert. Alte Käufe werden nicht nachgebucht. Die Lagerverwaltung ist für die lokale Datenbank verfügbar.
+
 ## Lizenz
 
 [MIT](LICENSE)
