@@ -2,6 +2,8 @@
 
 H-designed!aiCoded
 
+Die Idee stammt von einem Menschen. Alle Projekttexte und der gesamte Code wurden vollständig mit KI generiert.
+
 Eine lokale Einkaufsliste mit Artikelkatalog, Ladenfiltern und geräteübergreifender Aktualisierung. In Home Assistant heißt sie **Einkaufsliste Alpha**.
 
 ## Installation über Home Assistant Marketplace
