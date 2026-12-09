@@ -77,7 +77,7 @@ create table if not exists shopping (
  complete integer not null default 0 check(complete in (0,1)), bought_at text,
  needed_on text, buy_from text, note text, source text not null, store text check(store in ('aldi','lidl','bauer','dm')), clear_batch text, qty_removed_at text, trip_current integer not null default 0 check(trip_current in (0,1)), split_parent_id text
 );
-""" + SETTINGS_SCHEMA + ';' + CLEAR_SCHEMA + ';' + GROUP_SCHEMA + ';' + ORDER_SCHEMA + ';' + ';'.join(HISTORY_SCHEMA) + ';' + stock.SCHEMA + stock.QUEUE_SCHEMA + ';' + stock.DUE_SCHEMA + ';'
+""" + SETTINGS_SCHEMA + ';' + CLEAR_SCHEMA + ';' + GROUP_SCHEMA + ';' + ORDER_SCHEMA + ';' + ';'.join(HISTORY_SCHEMA) + ';' + stock.SCHEMA + stock.QUEUE_SCHEMA + ';' + stock.DUE_SCHEMA + ';' + ';'.join(stock.INCOMING_SCHEMA) + ';'
 def key(x): return unicodedata.normalize("NFC",x).strip().casefold()
 def aid(x): return uuid.uuid5(uuid.NAMESPACE_URL,'einkaufsliste-alpha:'+key(x)).hex
 @contextmanager
@@ -112,7 +112,7 @@ def migrate(p):
    if column not in {r[1] for r in d.execute(f"pragma table_info({table})")}:
     d.execute(f"alter table {table} add column {column} {definition}")
   d.execute("create index if not exists alpha_clear_lookup on shopping(clear_batch) where clear_batch is not null")
-  for statement in (*HISTORY_SCHEMA, *stock.SCHEMA.split(";"), stock.QUEUE_SCHEMA, stock.DUE_SCHEMA):
+  for statement in (*HISTORY_SCHEMA, *stock.SCHEMA.split(";"), stock.QUEUE_SCHEMA, stock.DUE_SCHEMA, *stock.INCOMING_SCHEMA):
    if statement.strip(): d.execute(statement)
   d.execute("insert or ignore into stock_location values('keller','Keller')")
   archive_purchases(d, "trip_current=0")
@@ -260,7 +260,7 @@ def catalog_delete(d,q,reference):
  article=d.execute("select * from catalog where id=?",(item,)).fetchone()
  if article is None: raise ValidationError("Artikel unbekannt.")
  if any(d.execute(f"select 1 from {table} where article_id=? limit 1",(item,)).fetchone()
-        for table in ("stock_lot","stock_pending")):
+        for table in ("stock_lot","stock_pending","stock_incoming")):
   raise ValidationError("Dieser Artikel hat Lagerbuchungen und kann nicht gelöscht werden.")
  d.execute("delete from stock_article_target where article_id=?",(item,))
  retain_group(d,visible_group_path(article,reference))
@@ -376,9 +376,14 @@ def catalog_save(d,q):
   for group in missing:
    d.execute("insert into catalog_group_meta(path,name,icon) values(?,?,?)",
     (group["path"],group["name"],choices.get(group["path"])))
+  item=uuid.uuid4().hex
   d.execute("""insert into catalog(id,name,name_key,category,subgroup,position,icon,default_store,catalog_edited)
     values(?,?,?,?,?,(select coalesce(max(position),0)+1 from catalog),?,?,1)""",
-   (uuid.uuid4().hex,name,name_key,category,sub,icon,store))
+   (item,name,name_key,category,sub,icon,store))
+ if "stock_location_id" in q:
+  try: stock.update_target(d,item,q["stock_location_id"])
+  except stock.StockError as exc: raise ValidationError(str(exc)) from exc
+ return item
 
 def catalog_rows(path):
  cat=sub=None
@@ -493,7 +498,7 @@ def get_state(d):
    "group_meta": {r["path"]:{"name":r["name"],"icon":r["icon"]} for r in d.execute("select * from catalog_group_meta")},
    "display_order": {r["path"]:json.loads(r["items"]) for r in d.execute("select * from catalog_display_order")},
    "settings":get_settings(d),"recent_clear":dict(recent) if recent else None,
-   "stock":stock.stock_state(d)}
+   "stock":stock.stock_state(d,utcnow().isoformat())}
 
 def local_today():
  try:
@@ -588,7 +593,7 @@ def checkout(d,q,today):
  else:
   completed=ident
   d.execute("update shopping set complete=1,bought_at=?,trip_current=1 where id=?",(now,ident))
- stock.enqueue(d,completed,row["article_id"],amount,ready_at)
+ stock.enqueue(d,completed,row["article_id"],row["name"],amount,ready_at)
  archive_old_current_trips(d)
  return {"ok":True,"completed_id":completed,"remaining_qty":remaining}
 
@@ -664,7 +669,7 @@ def change(d, q, *, today=None, reference=None):
   if not count: raise ValidationError("Diese Löschaktion ist nicht mehr verfügbar.")
   return {"ok":True,"count":count}
  elif route=="catalog_save":
-  catalog_save(d,q)
+  return {"ok":True,"article_id":catalog_save(d,q)}
  elif route=="catalog_set_store":
   if "default_store" not in q: raise ValidationError("Standardladen fehlt.")
   store=checked_store(q["default_store"])

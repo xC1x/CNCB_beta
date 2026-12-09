@@ -64,10 +64,16 @@ def set_location(db, identifier, label):
 
 def set_target(db, article, location):
     with write(db):
-        if location is None:
-            db.execute("delete from stock_article_target where article_id=?",(article,))
-        else:
-            db.execute("insert into stock_article_target values(?,?) on conflict(article_id) do update set location_id=excluded.location_id",(article,location))
+        update_target(db, article, location)
+
+
+def update_target(db, article, location):
+    """Set the target inside an existing catalog or stock transaction."""
+    if location is None:
+        db.execute("delete from stock_article_target where article_id=?",(article,))
+    else:
+        require_location(db, location)
+        db.execute("insert into stock_article_target values(?,?) on conflict(article_id) do update set location_id=excluded.location_id",(article,location))
 
 def movement(db, lot, delta, reason, source=None):
     db.execute("insert into stock_movement values(?,?,?,?,?,?)",(uuid.uuid4().hex,lot,delta,reason,source,dt.datetime.now(dt.timezone.utc).isoformat()))
@@ -158,12 +164,32 @@ QUEUE_SCHEMA = """create table if not exists stock_pending (
  units integer not null check(units>0), ready_at text not null
 )"""
 DUE_SCHEMA = "create index if not exists stock_pending_due on stock_pending(ready_at)"
+INCOMING_SCHEMA = (
+    """create table if not exists stock_incoming (
+        purchase_id text primary key, checkout_id text not null unique, article_id text references catalog(id),
+        name text not null, units integer not null check(units>0),
+        ready_at text not null, ready_notified integer not null default 0
+            check(ready_notified in (0,1))
+    )""",
+    "create index if not exists stock_incoming_due on stock_incoming(ready_at) where ready_notified=0",
+    """create index if not exists stock_incoming_assigned
+       on stock_movement(source_id) where reason='Einkauf eingelagert'""",
+    """create index if not exists stock_purchase_reversal
+       on stock_movement(lot_id) where reason='Einkauf r\u00fcckg\u00e4ngig'""",
+)
 
 
-def enqueue(db, purchase_id, article, units, ready_at):
+def now_iso():
+    return dt.datetime.now(dt.timezone.utc).isoformat()
+
+
+def enqueue(db, purchase_id, article, name, units, ready_at):
     target = db.execute("select location_id from stock_article_target where article_id=?", (article,)).fetchone()
     if target:
         db.execute("insert into stock_pending values(?,?,?,?,?)", (purchase_id, article, target[0], units, ready_at))
+    else:
+        db.execute("insert into stock_incoming(purchase_id,checkout_id,article_id,name,units,ready_at) values(?,?,?,?,?,?)",
+                   (uuid.uuid4().hex, purchase_id, article, name, units, ready_at))
 
 
 def finalize_due(db, now):
@@ -181,9 +207,54 @@ def finalize_due(db, now):
     return len(rows)
 
 
+def announce_ready(db, now):
+    """Signal clients once when an unassigned purchase can be moved."""
+    due = "ready_notified=0 and ready_at<=?"
+    if not db.execute("select 1 from stock_incoming where "+due+" limit 1", (now,)).fetchone():
+        return 0
+    with write(db):
+        return db.execute("update stock_incoming set ready_notified=1 where "+due, (now,)).rowcount
+
+
+def assign_purchase(db, purchase, location, article=None, *, now=None):
+    if not isinstance(purchase, str) or not 1<=len(purchase)<=120:
+        raise StockError("Bitte einen Einkauf ausw\u00e4hlen.")
+    with write(db):
+        require_location(db, location)
+        row = db.execute("select checkout_id,article_id,units,ready_at from stock_incoming where purchase_id=?", (purchase,)).fetchone()
+        if row is None:
+            prior = db.execute("""
+                select l.article_id,l.location_id,m.delta,
+                       (select 1 from stock_movement r
+                        where r.lot_id=l.id and r.reason='Einkauf r\u00fcckg\u00e4ngig' limit 1)
+                from stock_movement m join stock_lot l on l.id=m.lot_id
+                where m.reason='Einkauf eingelagert' and m.source_id=?
+            """, (purchase,)).fetchone()
+            if prior and not prior[3]:
+                if prior[1] != location or article is not None and prior[0] != article:
+                    raise StockError("Dieser Einkauf ist bereits anders eingelagert.")
+                return {"ok": True, "status": "already_posted", "units": prior[2]}
+            raise StockError("Dieser Einkauf ist nicht mehr zum Einlagern offen.")
+        checkout_id, known, units, ready_at = row
+        if ready_at > (now if now is not None else now_iso()):
+            raise StockError("Die R\u00fcckg\u00e4ngig-Frist l\u00e4uft noch.")
+        if known is not None:
+            if article is not None and article != known:
+                raise StockError("Der Einkauf ist bereits einem anderen Artikel zugeordnet.")
+            article = known
+        require_item(db, article)
+        lot = _put(db, article, location, units, source=purchase, reason="Einkauf eingelagert")
+        if db.execute("select 1 from shopping where id=? and complete=1", (checkout_id,)).fetchone():
+            db.execute("insert into stock_receipt values(?,?,?,'posted')", (checkout_id,lot,units))
+        if db.execute("delete from stock_incoming where purchase_id=?", (purchase,)).rowcount != 1:
+            raise StockError("Dieser Einkauf ist nicht mehr zum Einlagern offen.")
+        return {"ok": True, "status": "posted", "units": units}
+
+
 def cancel_checkout(db, purchase):
     """Run inside shopping undo's transaction, including failure rollback."""
     db.execute("delete from stock_pending where purchase_id=?", (purchase,))
+    db.execute("delete from stock_incoming where checkout_id=?", (purchase,))
     _reverse_purchase(db, purchase)
     db.execute("delete from stock_receipt where id=?", (purchase,))
 
@@ -198,12 +269,18 @@ def require_location(db, location):
         raise StockError("Bitte einen Lagerort auswählen.")
 
 
-def stock_state(db):
+def stock_state(db, now=None):
+    now = now if now is not None else now_iso()
     locations = [dict(r) for r in db.execute("select id,label from stock_location order by label collate nocase")]
     lots = [dict(r) for r in db.execute("""select l.id,l.article_id,l.location_id,l.units,l.expires_on,l.reserved_for,l.reserved_on
         from stock_lot l join catalog c on c.id=l.article_id where l.units>0
         order by c.name collate nocase,l.expires_on is null,l.expires_on,l.rowid""")]
-    return {"locations": locations, "lots": lots, "targets": dict(db.execute(
+    incoming = [dict(r, ready=r["ready_at"]<=now) for r in db.execute("""
+        select i.purchase_id,i.article_id,coalesce(c.name,i.name) name,i.units,i.ready_at
+        from stock_incoming i left join catalog c on c.id=i.article_id
+        order by i.ready_at,i.purchase_id
+    """)]
+    return {"locations": locations, "lots": lots, "incoming": incoming, "targets": dict(db.execute(
         "select article_id,location_id from stock_article_target"
     )), "pending": db.execute("select count(*) from stock_pending").fetchone()[0]}
 
@@ -221,6 +298,8 @@ def change(db, q):
             db.execute("insert into stock_location values(?,?)", (uuid.uuid4().hex,name))
         return {"ok": True}
     location = q.get("location_id")
+    if action == "stock_assign":
+        return assign_purchase(db,q.get("purchase_id"),location,q.get("article_id"))
     if action == "stock_scan_out":
         require_location(db, location)
         return {"ok": True, "units": scan_out(db, q.get("barcode"), location)}

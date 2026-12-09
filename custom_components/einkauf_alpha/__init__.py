@@ -23,7 +23,7 @@ _LOGGER = logging.getLogger(__name__)
 # Use a dedicated route: legacy YAML installations may already own /einkauf-alpha.
 _PANEL = "einkauf-alpha-app"
 _PANEL_ASSET = "/api/einkauf_alpha/panel.js"
-_PANEL_VERSION = "1.1.8"
+_PANEL_VERSION = "1.1.9"
 _SETUP = f"{DOMAIN}_setup"
 CONFIG_SCHEMA = vol.Schema({vol.Optional(DOMAIN): vol.Schema({
     vol.Optional("api_url"): cv.string,
@@ -56,7 +56,8 @@ class LocalStore:
         migrate(self.path)
     def process_stock(self):
         with connect(self.path) as d:
-            return stock.finalize_due(d,utcnow().isoformat())
+            now = utcnow().isoformat()
+            return stock.finalize_due(d,now) + stock.announce_ready(d,now)
     def _state(self):
         if not self.path.is_file(): raise OSError("Alpha database is unavailable")
         with connect(self.path) as d:
@@ -198,7 +199,7 @@ async def ws_state(hass,connection,msg):
 @ws.async_response
 @ws.websocket_command({"type":"einkauf_alpha/change",
     "data":vol.Schema({
-        "action":vol.In(("add","complete","undo","catalog_save","catalog_set_store","settings_save","clear_open","undo_clear","adjust_qty","reset_qty","clear_done","catalog_group_save","catalog_order_save","catalog_group_preview","catalog_delete","catalog_group_delete","complete_qty","purchase_insight","stock_location_add","stock_target","stock_in","stock_out","stock_scan_out","stock_barcode_set")),
+        "action":vol.In(("add","complete","undo","catalog_save","catalog_set_store","settings_save","clear_open","undo_clear","adjust_qty","reset_qty","clear_done","catalog_group_save","catalog_order_save","catalog_group_preview","catalog_delete","catalog_group_delete","complete_qty","purchase_insight","stock_location_add","stock_target","stock_in","stock_out","stock_scan_out","stock_barcode_set","stock_assign")),
         vol.Optional("article_id"):str,vol.Optional("id"):str,vol.Optional("name"):str,
         vol.Optional("qty"):int,vol.Optional("needed_on"):str,vol.Optional("buy_from"):str,
         vol.Optional("note"):str,
@@ -214,6 +215,7 @@ async def ws_state(hass,connection,msg):
         vol.Optional("group_icons"):{str:vol.Any(None,str)},
         vol.Optional("qty_delta"):int,
         vol.Optional("location_id"):vol.Any(None,str),vol.Optional("expires_on"):str,
+        vol.Optional("stock_location_id"):vol.Any(None,str),vol.Optional("purchase_id"):str,
         vol.Optional("reserved_for"):str,vol.Optional("reserved_on"):str,vol.Optional("barcode"):str
     })})
 async def ws_change(hass,connection,msg):

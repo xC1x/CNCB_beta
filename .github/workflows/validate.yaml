@@ -11,6 +11,8 @@ jobs:
       - run: python3 -B test_install_flow.py
       - run: python3 -B test_forecast.py
       - run: python3 -B test_inventory.py
+      - run: python3 -B test_intake.py
+      - run: python3 -B test_intake_upgrade.py
       - run: node --test test_frontend.cjs
       - run: python3 -B test_release.py .
   hassfest:

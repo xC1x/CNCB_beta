@@ -34,7 +34,13 @@ Unter **Schon gekauft** werden abgeschlossene Positionen beim Leeren in Kauf- un
 
 Für die **Kaufhistorie** wähle einen Artikel in der Einkaufsliste aus. Ab fünf unterschiedlichen Kauftagen erscheint ein geschätzter nächster Kaufzeitpunkt. Die Prognose ändert deine Liste nicht.
 
-Unter **Lager** siehst du Bestände nach Ort und kannst Artikel ein- oder auslagern. Mengen können ein Mindesthaltbarkeitsdatum oder eine Reservierung haben. Unter **Lager einrichten → Ziellager** legst du fest, wo neu abgehakte Käufe nach Ablauf der Rückgängig-Frist landen. Ohne Zuordnung wird nichts automatisch eingelagert. Alte Käufe werden nicht nachgebucht. Die Lagerverwaltung ist für die lokale Datenbank verfügbar.
+## Lager
+
+- **Katalog bearbeiten:** Öffne einen Artikel, wähle sein **Ziellager** und speichere. Neu abgehakte Mengen werden nach der Rückgängig-Frist automatisch dort eingelagert. Mit **Kein Ziellager** kannst du den Standard wieder entfernen.
+- **Lager → Eingekauft:** Hier bleiben neue Käufe ohne Ziellager, bis du sie einlagerst. Tippe auf den Einkauf und wähle nach Ablauf der Rückgängig-Frist einen Lagerort, zum Beispiel Keller oder Schrank. Bei einem Freitext-Einkauf wählst du zusätzlich den passenden Katalogartikel. Das ändert dessen Standard-Ziellager nicht. Alte Käufe werden nicht nachgebucht.
+- **Lager → Einlagern:** Wähle einen Artikel über seine Symbolkachel, die Gruppen oder die Suche. Gib danach Menge und Lagerort an. Mindesthaltbarkeitsdatum und Reservierung sind optional.
+
+Der Lagerbestand ist nach Lagerort aufgeteilt. Die Lagerverwaltung ist für die lokale Datenbank verfügbar.
 
 ## Lizenz
 

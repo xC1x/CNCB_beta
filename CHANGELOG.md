@@ -1,5 +1,10 @@
 # Versionsverlauf
 
+## 1.1.9
+- **Ziellager** direkt beim Bearbeiten eines Artikels setzen oder entfernen. Neu abgehakte Mengen werden nach der Rückgängig-Frist automatisch am gewählten Ort eingelagert.
+- **Eingekauft:** Käufe ohne Ziellager bleiben zur späteren Einlagerung im Lager vorgemerkt. Die Zuweisung eines Einkaufs ändert nicht den Standard des Artikels.
+- **Einlagern:** Artikel über Symbolkacheln, Gruppen oder Suche statt über eine Auswahlliste wählen.
+
 ## 1.1.8
 - **Lager:** Bestand nach Lagerort, Ein- und Auslagern, optionales Mindesthaltbarkeitsdatum und Reservierung. Keller ist als Startort vorhanden.
 - Einkäufe für Artikel mit Ziellager werden nach der Rückgängig-Frist automatisch eingelagert. Teilmengen werden korrekt übernommen. Bestehende Einkäufe werden nicht nachträglich eingelagert.
