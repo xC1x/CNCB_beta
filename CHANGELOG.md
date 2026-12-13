@@ -1,5 +1,11 @@
 # Versionsverlauf
 
+## 1.2.0
+- **Einkaufsliste:** Kategorien und Unterkategorien öffnen unter ihrer Kachelreihe statt in einem Popup. Die gemeinsame Kachelvorlage begrenzt die Breite und bricht Zeilen erst bei Platzmangel um.
+- **Im Laden:** Tippen auf den Artikel hakt die gesamte Restmenge ab. Minus hakt ein Stück ab. Freie Teilmengen und Rückgängig bleiben verfügbar.
+- **Katalogeditor:** Unterkategorien mit Inhalt zwischen Haupt- und Unterkategorien verschieben. Konflikte werden im Dialog erklärt. Einkauf, Historie und Lager behalten ihre Artikel-IDs.
+- Private Einkaufsdaten oder Vorlagen mit echten Katalogeinträgen werden nicht mitgeliefert.
+
 ## 1.1.9
 - **Ziellager** direkt beim Bearbeiten eines Artikels setzen oder entfernen. Neu abgehakte Mengen werden nach der Rückgängig-Frist automatisch am gewählten Ort eingelagert.
 - **Eingekauft:** Käufe ohne Ziellager bleiben zur späteren Einlagerung im Lager vorgemerkt. Die Zuweisung eines Einkaufs ändert nicht den Standard des Artikels.

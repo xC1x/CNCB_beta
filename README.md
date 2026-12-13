@@ -18,6 +18,10 @@ Home Assistant kann nach Installation oder Update einen Neustart verlangen. Bis 
 
 ## So nutzt du die Einkaufsliste
 
+- **Einkaufsliste:** Eine Hauptkategorie öffnet ihren Inhalt unter der angeklickten Reihe. Unterkategorien nutzen denselben Bereich. Erneut auf die Hauptkategorie tippen, um alles zu schließen. Ein Tipp auf den Artikel oder Plus fügt ein Stück hinzu.
+- **Unterkategorie verschieben:** In **Katalog bearbeiten** die Unterkategorie öffnen, **Diese Gruppe bearbeiten → Unterkategorie verschieben** wählen und mit **Speichern** bestätigen. Die lokale Datenbank verschiebt alle enthaltenen Artikel gemeinsam; ihre IDs und Einkaufsdaten bleiben unverändert. Ein externer Backend-Dienst muss die Funktion ausdrücklich unterstützen.
+- **Im Laden:** Tippen auf den Artikelnamen hakt alles ab. Minus hakt ein Stück ab.
+
 - **Katalog bearbeiten:** Artikel und Gruppen anlegen, verschieben und nach Bestätigung löschen. Nur leere Gruppen ohne Untergruppen können gelöscht werden. Vorhandene Einkaufspositionen bleiben erhalten.
 - **Im Laden:** Artikel nach Laden filtern und vollständig oder in Teilmengen abhaken. Symbole, Kommentare und Mengen stehen bei den Artikeln. Einen Fehlgriff kannst du rückgängig machen.
 - **Für später:** Datum auswählen, um den geplanten Einkauf zu öffnen. **Liste leeren** betrifft dort nur diesen Termin. Über **Zurück zum aktuellen Einkauf** kommst du wieder zur aktuellen Liste.
