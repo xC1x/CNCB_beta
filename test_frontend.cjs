@@ -391,3 +391,17 @@ test('Direktes Update öffnet nur den passenden nativen Dialog, sonst Link',asyn
  p._hass.callWS=async()=>{throw new Error('not available');};
  await open();assert.equal(fallback,2);
 });
+
+test('inline shelf keeps categories, closes with one tap and preserves original children',()=>{
+ const p=setup(),r=new E();p.catalog(r);button(r,'Gem\u00fcse').onclick();r.replaceChildren();p.catalog(r);
+ assert.ok(button(r,'Backwaren'));assert.ok(list(r).some(x=>x.className==='category-inline'));
+ assert.ok(button(r,'Wurzeln'));button(r,'Gem\u00fcse').onclick();r.replaceChildren();p.catalog(r);
+ assert.equal(p.path.length,0);assert.ok(!list(r).some(x=>x.className==='category-inline'));
+});
+test('shopping minus purchases precisely one, article tap completes the whole remaining line',async()=>{
+ const p=setup();p.page='list';p.state.shopping=[{id:'a',article_id:'t',name:'Toast',qty:4,store:'lidl'}];
+ const r=new E();p.shopping(r);await button(r,'Ein St\u00fcck abhaken: Toast').onclick();
+ assert.deepEqual(p.logs[0],{action:'complete_qty',id:'a',qty:1});
+ assert.equal(button(r,'Alles abhaken: Toast').className,'shop-name-action');
+ await button(r,'Alles abhaken: Toast').onclick();assert.deepEqual(p.logs[1],{action:'complete',id:'a'});
+});
