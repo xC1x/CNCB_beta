@@ -279,7 +279,7 @@ test('Gruppen: API-Schutz anzeigen; nach Erfolg zur Elterngruppe',async()=>{
  p.editGroup(p.path,true);button(d,'Gruppe löschen').onclick();
  await d.children[0].onsubmit({preventDefault(){}});
  assert.equal(d.open,true);
- assert.ok(list(d).some(e=>e.attrs.role==='status'&&e.textContent==='Die Gruppe enthält Artikel.'));
+ assert.ok(list(d).some(e=>e.attrs.role==='alert'&&e.textContent==='Die Gruppe enthält Artikel.'));
  p.change=real;
  await d.children[0].onsubmit({preventDefault(){}});
  assert.deepEqual(p.logs,[{action:'catalog_group_delete',path:'Gemüse / Wurzeln'}]);
@@ -404,4 +404,21 @@ test('shopping minus purchases precisely one, article tap completes the whole re
  assert.deepEqual(p.logs[0],{action:'complete_qty',id:'a',qty:1});
  assert.equal(button(r,'Alles abhaken: Toast').className,'shop-name-action');
  await button(r,'Alles abhaken: Toast').onclick();assert.deepEqual(p.logs[1],{action:'complete',id:'a'});
+});
+
+test('Alpha group editor moves a whole subgroup to a selected destination and keeps dialog failures local',async()=>{
+ const p=setup(),d=p.shadowRoot.querySelector('dialog');p.page='edit';p.state.catalog_group_move=true;
+ p.state.group_meta={'Gem\u00fcse / Wurzeln':{name:'Wurzeln'},'Backwaren / Herzhaft':{name:'Herzhaft'}};
+ p.editGroup(['Gem\u00fcse','Wurzeln'],true);button(d,'Unterkategorie verschieben').onclick();
+ let choices=list(d).filter(x=>x.tag==='option').map(x=>x.value);
+ assert.ok(choices.includes('Backwaren')&&choices.includes('Backwaren / Herzhaft'));
+ assert.ok(!choices.includes('Gem\u00fcse / Wurzeln')&&!choices.includes('Gem\u00fcse'));
+ list(d).find(x=>x.tag==='select').value='Backwaren / Herzhaft';
+ p.change=async()=>{p.error='Ziel wird bereits verwendet.';return false;};
+ await d.children[0].onsubmit({preventDefault(){}});assert.equal(d.open,true);
+ assert.ok(list(d).some(x=>x.attrs.role==='alert'&&x.textContent==='Ziel wird bereits verwendet.'));
+ p.change=async (q,done)=>{p.logs.push(JSON.parse(JSON.stringify(q)));done({moved_path:'Backwaren / Herzhaft / Wurzeln'});return true;};
+ await d.children[0].onsubmit({preventDefault(){}});
+ assert.deepEqual(p.logs[0],{action:'catalog_group_move',path:'Gem\u00fcse / Wurzeln',target_parent:'Backwaren / Herzhaft'});
+ assert.equal(p.path.join(' / '),'Backwaren / Herzhaft / Wurzeln');assert.equal(d.open,false);
 });

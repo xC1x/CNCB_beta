@@ -76,6 +76,45 @@ class BackendTest(unittest.TestCase):
   with db.connect(self.p) as d:
    self.assertIn(path,db.get_state(d)['group_meta'])
 
+ def test_move_group_preserves_item_and_shopping_identity_and_nested_order(self):
+  action(self.p,action='catalog_group_save',path='Gemuese / Frisch',name='Frisch',icon='mdi:food')
+  action(self.p,action='catalog_group_save',path='Gemuese / Frisch / Sorten',name='Sorten')
+  action(self.p,action='catalog_group_save',path='Vorrat',name='Vorrat')
+  action(self.p,action='catalog_group_save',path='Vorrat / Konserven',name='Konserven')
+  action(self.p,action='catalog_order_save',path='Gemuese',items=['g:Frisch'])
+  action(self.p,action='catalog_order_save',path='Gemuese / Frisch',items=['a:abc','g:Sorten'])
+  action(self.p,action='catalog_order_save',path='Vorrat / Konserven',items=[])
+  action(self.p,action='add',article_id='abc',qty=3,note='Behalten')
+  before=self.rows()[1]
+  res=action(self.p,action='catalog_group_move',path='Gemuese / Frisch',target_parent='Vorrat / Konserven')
+  self.assertEqual(res['moved_path'],'Vorrat / Konserven / Frisch')
+  self.assertEqual(self.rows()[1],before)
+  with db.connect(self.p) as d:
+   state=db.get_state(d)
+   self.assertEqual([state['catalog'][0][k] for k in ('id','category','subgroup')],['abc','Vorrat','Konserven / Frisch'])
+   self.assertEqual(state['group_meta']['Vorrat / Konserven / Frisch']['icon'],'mdi:food')
+   self.assertIn('Vorrat / Konserven / Frisch / Sorten',state['group_meta'])
+   self.assertEqual(state['display_order']['Gemuese'],[])
+   self.assertEqual(state['display_order']['Vorrat / Konserven'],['g:Frisch'])
+   self.assertEqual(state['display_order']['Vorrat / Konserven / Frisch'],['a:abc','g:Sorten'])
+   self.assertEqual(d.execute('pragma foreign_key_check').fetchall(),[])
+
+ def test_group_move_rejects_cycle_and_destination_collision_without_changes(self):
+  action(self.p,action='catalog_group_save',path='Gemuese / Frisch / Sorten',name='Sorten')
+  action(self.p,action='catalog_group_save',path='Vorrat / Frisch',name='Frisch')
+  before=self.rows()
+  for target in ('Gemuese / Frisch / Sorten','Vorrat','Unbekannt'):
+   with self.assertRaises(db.ValidationError):
+    action(self.p,action='catalog_group_move',path='Gemuese / Frisch',target_parent=target)
+  self.assertEqual(self.rows(),before)
+
+ def test_group_move_keeps_referenced_nested_path_without_copying_reference(self):
+  action(self.p,action='catalog_group_save',path='Ziel',name='Ziel')
+  ref={'articles':{'Tomaten':{'path':['Gemuese','Frisch','Sorten']}}}
+  with db.connect(self.p) as d:
+   db.change(d,{'action':'catalog_group_move','path':'Gemuese / Frisch / Sorten','target_parent':'Ziel'},reference=ref)
+  item=self.rows()[0][0];self.assertEqual((item['id'],item['category'],item['subgroup']),('abc','Ziel','Sorten'))
+
  def test_legacy_migration(self):
   with db.connect(self.p) as d:
    d.execute('alter table catalog drop column default_store')

@@ -289,6 +289,57 @@ def catalog_group_delete(d,q,reference):
  d.execute("delete from catalog_display_order where path=?",(path,))
  remove_order_item(d,"g:"+parts[-1],parent=" / ".join(parts[:-1]))
 
+def catalog_group_move(d,q,reference):
+ source=group_path(q.get("path"))
+ parent=group_path(q.get("target_parent"))
+ src=source.split(" / "); dst=parent.split(" / ")
+ if len(src)<2: raise ValidationError("Nur Unterkategorien lassen sich hier verschieben.")
+ if dst==src[:-1] or dst[:len(src)]==src:
+  raise ValidationError("Diese Kategorie ist kein zulässiges Ziel.")
+ d.execute("begin immediate")
+ metadata={r["path"]:(r["name"],r["icon"]) for r in d.execute("select * from catalog_group_meta")}
+ orders={r["path"]:json.loads(r["items"]) for r in d.execute("select * from catalog_display_order")}
+ articles=[(r["id"],visible_group_path(r,reference)) for r in d.execute("select * from catalog")]
+ known={tuple(k.split(" / ")) for k in metadata}
+ known.update(tuple(parts[:i]) for _,parts in articles for i in range(1,len(parts)+1))
+ known={parts[:i] for parts in known for i in range(1,len(parts)+1)}
+ if tuple(src) not in known or tuple(dst) not in known:
+  raise ValidationError("Die Quell- oder Zielkategorie ist nicht mehr vorhanden.")
+ root_name=metadata.get(source,(src[-1],None))[0]
+ for other in known:
+  if list(other[:-1])==dst:
+   label=metadata.get(" / ".join(other),(other[-1],None))[0]
+   if {key(src[-1]),key(root_name)} & {key(other[-1]),key(label)}:
+    raise ValidationError("Im Ziel gibt es bereits eine gleichnamige Unterkategorie: "+root_name)
+ prefix=source+" / "; new_parts=[*dst,src[-1]]
+ new_path=group_path(" / ".join(new_parts))
+ def destination(old):
+  return group_path(new_path+old[len(source):])
+ group_changes=[(k,destination(k),v) for k,v in metadata.items() if k==source or k.startswith(prefix)]
+ order_changes=[(k,destination(k),v) for k,v in orders.items() if k==source or k.startswith(prefix)]
+ if any(new in orders for _,new,_ in order_changes):
+  raise ValidationError("Die gespeicherte Anordnung im Ziel kollidiert mit der Unterkategorie.")
+ article_changes=[]
+ for ident,parts in articles:
+  if parts[:len(src)]!=src: continue
+  moved=[*new_parts,*parts[len(src):]]
+  group_path(" / ".join(moved))
+  article_changes.append((moved[0],valid_path(" / ".join(moved[1:])),ident))
+ # Move only paths. Existing article IDs, open entries, purchases and stock references remain intact.
+ d.executemany("update catalog set category=?, subgroup=?, catalog_edited=1 where id=?",article_changes)
+ for old,new,_ in group_changes:
+  d.execute("update catalog_group_meta set path=? where path=?",(new,old))
+ if source not in metadata: retain_group(d,new_parts)
+ retain_group(d,src[:-1])
+ for old,new,_ in order_changes:
+  d.execute("update catalog_display_order set path=? where path=?",(new,old))
+ remove_order_item(d,"g:"+src[-1],parent=" / ".join(src[:-1]))
+ if parent in orders:
+  order=orders[parent]; marker="g:"+src[-1]
+  if marker not in order:
+   d.execute("update catalog_display_order set items=? where path=?",(json.dumps([*order,marker],ensure_ascii=False),parent))
+ return {"ok":True,"moved_path":new_path}
+
 def catalog_order_save(d,q):
  path=group_path(q.get("path"),root=True)
  items=q.get("items")
@@ -495,7 +546,8 @@ def get_state(d):
   from alpha_clear_batches b join shopping s on s.clear_batch=b.batch_id and s.complete=0
   where b.expires_at>? group by b.batch_id order by b.expires_at desc,b.batch_id desc limit 1""",(utcnow().isoformat(),)).fetchone()
  return {**{k:get_rows(d,k) for k in ("catalog","shopping","layout")},
-   "group_meta": {r["path"]:{"name":r["name"],"icon":r["icon"]} for r in d.execute("select * from catalog_group_meta")},
+   "catalog_group_move": True,
+ "group_meta": {r["path"]:{"name":r["name"],"icon":r["icon"]} for r in d.execute("select * from catalog_group_meta")},
    "display_order": {r["path"]:json.loads(r["items"]) for r in d.execute("select * from catalog_display_order")},
    "settings":get_settings(d),"recent_clear":dict(recent) if recent else None,
    "stock":stock.stock_state(d,utcnow().isoformat())}
@@ -614,6 +666,8 @@ def change(d, q, *, today=None, reference=None):
  elif route=="catalog_delete":
   catalog_delete(d,q,reference)
   return {"ok":True}
+ elif route=="catalog_group_move":
+  return catalog_group_move(d,q,reference)
  elif route=="catalog_group_delete":
   catalog_group_delete(d,q,reference)
   return {"ok":True}
